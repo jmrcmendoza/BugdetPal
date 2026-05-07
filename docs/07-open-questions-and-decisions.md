@@ -68,6 +68,22 @@ Reason: BudgetPal needs user identity context plus enough read-only Gmail access
 
 Impact: BudgetPal must provide clear consent copy, user-controlled scan boundaries, secure token storage, disconnect behavior, and data minimization before the OAuth checklist can be marked complete. The app must not mutate Gmail messages.
 
+### 2026-05-08 - Phase 3 AI parsing is blocked until Phase 2 review foundations exist
+
+Decision: Do not implement Phase 3 AI parsing, confidence treatment, pattern learning, or rule-creation behavior until Phase 2 has a working deterministic parser pipeline, user review queue, duplicate detection, privacy handling, and regression fixtures.
+
+Reason: `ProposedFinancialRecord` and related core contracts exist, but Phase 2 still lacks the stable parser and review workflow required to ensure AI output remains only a reviewable proposal and never affects Safe to Spend directly.
+
+Impact: Phase 3 documentation may describe the boundary, but implementation should pause at the dependency check. AI prompts, provider calls, learned-rule formats, and messy-email fixtures should be added only after Phase 2 can prove proposed records stay untrusted until user confirmation.
+
+### 2026-05-08 - Phase 2 core parser and review blocker is resolved
+
+Decision: Phase 3 core AI-boundary implementation may proceed against `BudgetPalCore` now that deterministic parsing, review queue actions, duplicate-aware enqueueing, confidence reasons, review attention flags, and messy-email fixtures exist.
+
+Reason: `Sources/BudgetPalCore/EmailParsingAndReview.swift` adds the missing core parser/review foundation, and `Tests/BudgetPalCoreTests/EmailParsingAndReviewTests.swift` plus `Tests/BudgetPalCoreTests/Fixtures/messy-email-fixtures.json` verify parser fixtures, low-confidence treatment, duplicate flagging, privacy redaction, and confirm/reject/defer/merge review actions.
+
+Impact: AI output must still become proposed records only and pass through deterministic validation and review. Live Gmail OAuth, discovery, persistence, and review UI remain Phase 2 product work and should not be assumed by Phase 3 core code.
+
 ## Open Questions
 
 - Which local persistence framework should Phase 1 use?

@@ -14,7 +14,8 @@ let package = Package(
         .target(name: "BudgetPalCore"),
         .testTarget(
             name: "BudgetPalCoreTests",
-            dependencies: ["BudgetPalCore"]
+            dependencies: ["BudgetPalCore"],
+            resources: [.process("Fixtures")]
         )
     ]
 )

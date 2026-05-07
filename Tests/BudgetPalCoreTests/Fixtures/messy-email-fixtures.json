@@ -1,0 +1,46 @@
+[
+  {
+    "name": "receipt_with_forwarded_noise",
+    "sender": "orders@market.example",
+    "subject": "Fwd: your market receipt",
+    "snippet": "Total charged $84.25",
+    "body": "Forwarded message\nMerchant: Neighborhood Market\nThanks for shopping.\nTotal charged: $84.25\nPurchase date: 2026-05-04\nItems and personal details removed.",
+    "expectedKind": "expense",
+    "expectedAmount": "84.25",
+    "expectedPayee": "Neighborhood Market",
+    "expectedDate": "2026-05-04T00:00:00Z"
+  },
+  {
+    "name": "bill_due_with_statement_noise",
+    "sender": "billing@electric.example",
+    "subject": "Your statement is ready",
+    "snippet": "Statement balance $126.45 due date 2026-05-18",
+    "body": "Biller: Electric Co\nStatement balance: $126.45\nDue date: 2026-05-18\nAutopay is not enabled.",
+    "expectedKind": "bill",
+    "expectedAmount": "126.45",
+    "expectedPayee": "Electric Co",
+    "expectedDate": "2026-05-18T00:00:00Z"
+  },
+  {
+    "name": "payroll_deposit",
+    "sender": "payroll@employer.example",
+    "subject": "Direct deposit processed",
+    "snippet": "Deposit amount $3500.00",
+    "body": "From: Employer Payroll\nYour direct deposit amount is $3500.00\nDeposit date: 2026-05-01",
+    "expectedKind": "income",
+    "expectedAmount": "3500.00",
+    "expectedPayee": "Employer Payroll",
+    "expectedDate": "2026-05-01T00:00:00Z"
+  },
+  {
+    "name": "ambiguous_missing_amount",
+    "sender": "alerts@bank.example",
+    "subject": "Account notice",
+    "snippet": "A payment may be pending",
+    "body": "We noticed account activity on 2026-05-03. Please review your account.",
+    "expectedKind": "payment",
+    "expectedAmount": null,
+    "expectedPayee": "alerts",
+    "expectedDate": "2026-05-03T00:00:00Z"
+  }
+]

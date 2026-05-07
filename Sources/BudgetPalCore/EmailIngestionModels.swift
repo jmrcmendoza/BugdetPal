@@ -80,7 +80,7 @@ public struct EmailSyncBoundary: Codable, Equatable, Sendable {
     }
 }
 
-public enum EmailSyncFailure: String, Codable, Equatable, Sendable {
+public enum EmailSyncFailure: String, CaseIterable, Codable, Equatable, Sendable {
     case notConnected
     case permissionDenied
     case expiredToken

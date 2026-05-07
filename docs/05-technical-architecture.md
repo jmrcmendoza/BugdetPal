@@ -51,6 +51,8 @@ AI-assisted extraction:
 3. Deterministic validation, duplicate detection, and review rules still apply.
 4. User confirmation is required before any AI-assisted proposal affects Safe to Spend.
 
+Activation prerequisite: AI-assisted extraction depends on the core proposed-record and review foundation. As of 2026-05-08, that core foundation exists in `EmailIngestionModels.swift` and `EmailParsingAndReview.swift`: deterministic parser output, confidence reasons, duplicate-aware review queueing, low-confidence and missing-field flags, review actions, and messy-email fixtures. Live Gmail OAuth, discovery, persistence, and review UI remain separate Phase 2 product work.
+
 ## Local Persistence
 
 Phase 1 should use local persistence for:

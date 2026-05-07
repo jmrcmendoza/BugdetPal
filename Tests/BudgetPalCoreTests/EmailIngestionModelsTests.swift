@@ -160,6 +160,22 @@ final class EmailIngestionModelsTests: XCTestCase {
         XCTAssertFalse(summary.contains("private balance"))
     }
 
+    func testDefinesRecoverableIngestionFailureStates() {
+        XCTAssertEqual(
+            Set([
+                EmailSyncFailure.notConnected,
+                .permissionDenied,
+                .expiredToken,
+                .quotaExceeded,
+                .networkUnavailable,
+                .noCandidatesFound,
+                .parserFailed,
+                .retryableProviderError
+            ]),
+            Set(EmailSyncFailure.allCases)
+        )
+    }
+
     private func proposal(
         source: EmailMessageSourceReference,
         amount: Money,

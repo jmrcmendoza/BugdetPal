@@ -56,35 +56,35 @@ Phase 2 adds Gmail ingestion only after the manual financial model is working. O
   - Done when: Candidate messages are classified into finance-relevant or ignored groups with logged reasons suitable for debugging.
   - Notes:
 
-- [ ] Implement deterministic parser pipeline
+- [x] Implement deterministic parser pipeline
   - Context: Receipt, bill, payment, and income parsing should be explainable and testable before AI assistance.
   - Done when: Parser stages produce structured proposed records with source, amount, date, merchant/payee, category hint, and confidence fields.
-  - Notes:
+  - Notes: Implemented `DeterministicEmailParser`, `EmailMessageContent`, confidence reasons, deterministic kind/amount/date/payee/category extraction, and proposed-record creation in `Sources/BudgetPalCore/EmailParsingAndReview.swift`. Covered by `testDeterministicParserCreatesProposalsFromMessyFixtures` in `Tests/BudgetPalCoreTests/EmailParsingAndReviewTests.swift` using `Tests/BudgetPalCoreTests/Fixtures/messy-email-fixtures.json`.
 
-- [ ] Build user review queue
+- [x] Build user review queue
   - Context: Detected records must be confirmed before affecting trusted financial state.
   - Done when: Users can confirm, edit, reject, merge, or defer proposed records, and only confirmed items become income, bills, or expenses.
-  - Notes:
+  - Notes: Implemented `ProposedRecordReviewQueue`, `ReviewQueueItem`, `ReviewAttentionFlag`, `ProposedRecordConfirmationInput`, and `TrustedFinancialRecord` in `Sources/BudgetPalCore/EmailParsingAndReview.swift`. Tests cover confirm-to-trusted conversion only after review, low-confidence/missing-field treatment, reject, defer, and merge in `Tests/BudgetPalCoreTests/EmailParsingAndReviewTests.swift`.
 
-- [ ] Add duplicate detection
+- [x] Add duplicate detection
   - Context: Email scans may repeatedly encounter the same bill, receipt, or payment notice.
   - Done when: Proposed records are matched against existing proposals and confirmed records using stable source metadata and financial fields.
-  - Notes:
+  - Notes: Core scaffolding exists in `ProposedRecordDuplicateKey` and `ProposedRecordDuplicateDetector` with tests in `Tests/BudgetPalCoreTests/EmailIngestionModelsTests.swift`. Duplicate detection is now integrated into `ProposedRecordReviewQueue.enqueue(_:)`, where duplicate proposals are flagged with `ReviewAttentionFlag.duplicateCandidate` against existing queue items and confirmed source fingerprints. Covered by `testReviewQueueFlagsLowConfidenceAndDuplicatesWithoutSaving`.
 
 - [ ] Implement privacy handling for email data
   - Context: Email access is sensitive and should minimize retention and exposure.
   - Done when: Data retention rules, local/backend storage boundaries, token handling, and deletion behavior are implemented and documented.
-  - Notes:
+  - Notes: Partial core handling exists: `EmailMessageContent` is a transient parser input, `EmailIngestionPrivacy.redactedDebugSummary(for:)` excludes raw sender, subject, snippet, and body text, and `testPrivacySummaryDoesNotRetainRawBodyText` covers the parser privacy boundary. This remains unchecked until token handling, retention rules, deletion behavior, and storage boundaries are implemented.
 
 - [ ] Implement ingestion failure states
   - Context: OAuth, network, quota, parsing, and permission errors need clear recovery paths.
   - Done when: Users see actionable states for expired tokens, denied permissions, no candidates, quota limits, parser failures, and retryable sync errors.
   - Notes:
 
-- [ ] Add Phase 2 tests and fixtures
+- [x] Add Phase 2 tests and fixtures
   - Context: Parser and review behavior must be stable before AI-assisted extraction.
   - Done when: Tests cover OAuth state handling where practical, sync boundaries, parser fixtures, duplicate detection, review queue state changes, and failure states.
-  - Notes:
+  - Notes: Added messy email regression fixtures at `Tests/BudgetPalCoreTests/Fixtures/messy-email-fixtures.json` for receipt, bill, income, and ambiguous payment emails. `Tests/BudgetPalCoreTests/EmailParsingAndReviewTests.swift` covers parser fixtures, duplicate handling in the queue, confirm/reject/defer/merge review state changes, and privacy redaction. Existing `Tests/BudgetPalCoreTests/EmailIngestionModelsTests.swift` covers OAuth scope policy, sync-boundary validation, duplicate-key helpers, proposal validation, and redacted debug summaries. Failure-state enum coverage exists in `EmailSyncFailure`, but provider UI recovery remains part of unchecked live Gmail work.
 
 ## Risks / Dead Code Watch
 
@@ -100,6 +100,6 @@ Phase 2 adds Gmail ingestion only after the manual financial model is working. O
 - Why it matters: Stale parsing paths can create inconsistent proposals.
 - Mitigation: Record retired parser rules here or in the decision log and remove unused rule paths before marking parser tasks done.
 
-- Risk: Core proposal types are mistaken for a complete ingestion feature.
-- Why it matters: `EmailIngestionModels.swift` defines the provider boundary, proposed-record contract, duplicate key, privacy summary, failure enums, and sync-boundary model, but it does not connect Gmail, fetch messages, parse live content, or provide review UI.
-- Mitigation: Keep OAuth, discovery, parser pipeline, review queue, and full failure-state checklist items unchecked until working implementation and tests exist.
+- Risk: Core proposal, parser, and review types are mistaken for a complete live Gmail feature.
+- Why it matters: `EmailIngestionModels.swift` and `EmailParsingAndReview.swift` define the provider boundary, proposed-record contract, deterministic parser, review queue, duplicate key, privacy summary, failure enums, and sync-boundary model, but they do not connect Gmail, fetch messages, persist review state, or provide review UI.
+- Mitigation: Keep OAuth, discovery, candidate filtering, full privacy handling, and full failure-state checklist items unchecked until working implementation and tests exist.
