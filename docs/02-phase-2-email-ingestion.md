@@ -1,0 +1,101 @@
+# Phase 2 - Email Ingestion
+
+Gmail-first OAuth integration for discovering finance emails and proposing detected income, bill, receipt, payment, and expense records for user review before saving.
+
+## Phase Status
+
+Status: Not Started
+Last Updated: 2026-05-07
+Owner: AI/User
+
+## Scope
+
+Phase 2 adds Gmail ingestion only after the manual financial model is working. Outlook support remains deferred. Detected items are proposals until the user confirms them.
+
+## Gmail-First Integration Plan
+
+- Use Gmail OAuth first with least-privilege scopes practical for the email discovery flow.
+- Ask the user to connect Gmail only when they choose email scanning.
+- Let users control sync boundaries, such as date range, labels, or finance-only query filters where feasible.
+- Store only the minimum message metadata and extracted fields needed for review, audit, and duplicate prevention.
+- Keep confirmed structured records separate from raw detected candidates.
+
+## Parser Pipeline
+
+1. Discover candidate finance emails.
+2. Filter likely receipts, bills, payment confirmations, subscriptions, refunds, and income notifications.
+3. Parse deterministic fields such as sender, subject, amount, date, merchant/payee, bill due date, and payment state.
+4. Create proposed records with source references and confidence.
+5. Send proposals to review queue.
+6. Save only user-confirmed records to trusted financial state.
+
+## Checklist
+
+- [ ] Define Gmail OAuth scopes and consent copy
+  - Context: Users need clear, privacy-preserving consent before any mailbox access.
+  - Done when: Required Gmail scopes, consent-screen text, and in-app explanation are documented and mapped to product behavior.
+  - Notes:
+
+- [ ] Implement Gmail OAuth connection
+  - Context: Gmail is the first automated ingestion provider.
+  - Done when: A user can connect and disconnect Gmail, token state is handled securely, and the app reflects connection status.
+  - Notes:
+
+- [ ] Implement sync boundary controls
+  - Context: Privacy-first ingestion requires user control over what the app scans.
+  - Done when: Users can choose supported scan boundaries before scanning and the sync job respects those boundaries.
+  - Notes:
+
+- [ ] Build finance-email discovery
+  - Context: The app needs to find likely finance-related messages without treating the entire mailbox as product data.
+  - Done when: A scan produces candidate messages using documented Gmail queries, sender heuristics, labels, or metadata filters.
+  - Notes:
+
+- [ ] Build candidate filtering
+  - Context: Discovery will include false positives that should not reach the review queue.
+  - Done when: Candidate messages are classified into finance-relevant or ignored groups with logged reasons suitable for debugging.
+  - Notes:
+
+- [ ] Implement deterministic parser pipeline
+  - Context: Receipt, bill, payment, and income parsing should be explainable and testable before AI assistance.
+  - Done when: Parser stages produce structured proposed records with source, amount, date, merchant/payee, category hint, and confidence fields.
+  - Notes:
+
+- [ ] Build user review queue
+  - Context: Detected records must be confirmed before affecting trusted financial state.
+  - Done when: Users can confirm, edit, reject, merge, or defer proposed records, and only confirmed items become income, bills, or expenses.
+  - Notes:
+
+- [ ] Add duplicate detection
+  - Context: Email scans may repeatedly encounter the same bill, receipt, or payment notice.
+  - Done when: Proposed records are matched against existing proposals and confirmed records using stable source metadata and financial fields.
+  - Notes:
+
+- [ ] Implement privacy handling for email data
+  - Context: Email access is sensitive and should minimize retention and exposure.
+  - Done when: Data retention rules, local/backend storage boundaries, token handling, and deletion behavior are implemented and documented.
+  - Notes:
+
+- [ ] Implement ingestion failure states
+  - Context: OAuth, network, quota, parsing, and permission errors need clear recovery paths.
+  - Done when: Users see actionable states for expired tokens, denied permissions, no candidates, quota limits, parser failures, and retryable sync errors.
+  - Notes:
+
+- [ ] Add Phase 2 tests and fixtures
+  - Context: Parser and review behavior must be stable before AI-assisted extraction.
+  - Done when: Tests cover OAuth state handling where practical, sync boundaries, parser fixtures, duplicate detection, review queue state changes, and failure states.
+  - Notes:
+
+## Risks / Dead Code Watch
+
+- Risk: Raw email content becomes a hidden source of financial truth.
+- Why it matters: The trusted state should be user-confirmed structured records, not mailbox content.
+- Mitigation: Treat parsed items as proposals and require review before saving.
+
+- Risk: Gmail-specific logic spreads through the core budgeting model.
+- Why it matters: Outlook support and future providers will be harder to add.
+- Mitigation: Keep provider-specific code behind ingestion interfaces and shared proposed-record types.
+
+- Risk: Parser experiments leave unused rules or fixture formats.
+- Why it matters: Stale parsing paths can create inconsistent proposals.
+- Mitigation: Record retired parser rules here or in the decision log and remove unused rule paths before marking parser tasks done.
