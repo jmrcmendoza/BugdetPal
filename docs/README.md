@@ -4,7 +4,7 @@ BudgetPal is an iOS-first budgeting app for tracking income, bills, expenses, pa
 
 ## Current Phase
 
-Current Phase: Phase 1 - Foundation
+Current Phase: Phase 2 - Email Ingestion
 
 Source of truth rule: this section is the only place that should name the active phase. Phase documents may describe their own status, but future AI agents should update this pointer when the active implementation phase changes.
 

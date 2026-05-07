@@ -4,8 +4,8 @@ Gmail-first OAuth integration for discovering finance emails and proposing detec
 
 ## Phase Status
 
-Status: Not Started
-Last Updated: 2026-05-07
+Status: In Progress
+Last Updated: 2026-05-08
 Owner: AI/User
 
 ## Scope
@@ -31,10 +31,10 @@ Phase 2 adds Gmail ingestion only after the manual financial model is working. O
 
 ## Checklist
 
-- [ ] Define Gmail OAuth scopes and consent copy
+- [x] Define Gmail OAuth scopes and consent copy
   - Context: Users need clear, privacy-preserving consent before any mailbox access.
   - Done when: Required Gmail scopes, consent-screen text, and in-app explanation are documented and mapped to product behavior.
-  - Notes:
+  - Notes: Implemented `GmailOAuthScope` and `GmailConsentPolicy` in `Sources/BudgetPalCore/EmailIngestionModels.swift`, with tests in `Tests/BudgetPalCoreTests/EmailIngestionModelsTests.swift`. Initial Gmail scopes are `profile`, `email`, and `https://www.googleapis.com/auth/gmail.readonly`; this supports user identity display plus read-only Gmail discovery/parsing while preventing mailbox mutation. Consent copy states that BudgetPal scans only user-selected boundaries and creates proposals for review. Disconnect copy states that future scans stop, stored token state is removed, and already confirmed budget records remain because the user approved them. See `docs/07-open-questions-and-decisions.md` decision dated 2026-05-08.
 
 - [ ] Implement Gmail OAuth connection
   - Context: Gmail is the first automated ingestion provider.
@@ -99,3 +99,7 @@ Phase 2 adds Gmail ingestion only after the manual financial model is working. O
 - Risk: Parser experiments leave unused rules or fixture formats.
 - Why it matters: Stale parsing paths can create inconsistent proposals.
 - Mitigation: Record retired parser rules here or in the decision log and remove unused rule paths before marking parser tasks done.
+
+- Risk: Core proposal types are mistaken for a complete ingestion feature.
+- Why it matters: `EmailIngestionModels.swift` defines the provider boundary, proposed-record contract, duplicate key, privacy summary, failure enums, and sync-boundary model, but it does not connect Gmail, fetch messages, parse live content, or provide review UI.
+- Mitigation: Keep OAuth, discovery, parser pipeline, review queue, and full failure-state checklist items unchecked until working implementation and tests exist.

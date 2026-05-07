@@ -52,6 +52,22 @@ Reason: The manual budgeting domain can be tested independently while the app sc
 
 Impact: Income, bills, expenses, categories, budget periods, recurrence, money, and paid/unpaid state are available as reusable domain types for the future SwiftUI presentation and local persistence layers.
 
+### 2026-05-08 - Phase 2 email ingestion starts with untrusted core contracts
+
+Decision: Phase 2 begins by adding Gmail-first ingestion contracts to `BudgetPalCore`: OAuth scope policy, connection/failure states, user sync boundaries, transient finance-email candidates, minimized source references, untrusted proposed financial records, parser confidence, review states, duplicate keys, and redacted debug summaries.
+
+Reason: Provider boundaries and proposed-record types need to exist before OAuth UI or live Gmail scanning so email-derived data cannot accidentally become trusted financial state.
+
+Impact: Gmail-specific implementation can plug into shared ingestion types later. `ProposedFinancialRecord` remains untrusted and must not feed Safe to Spend until the user confirms it through a future review flow.
+
+### 2026-05-08 - Initial Gmail OAuth scopes are read-only
+
+Decision: The first Gmail integration contract uses `profile`, `email`, and `https://www.googleapis.com/auth/gmail.readonly`.
+
+Reason: BudgetPal needs user identity context plus enough read-only Gmail access to respect user-selected queries and parse finance messages. Metadata-only Gmail access is deferred because it may not support the targeted query and parsing flow well enough for the first implementation.
+
+Impact: BudgetPal must provide clear consent copy, user-controlled scan boundaries, secure token storage, disconnect behavior, and data minimization before the OAuth checklist can be marked complete. The app must not mutate Gmail messages.
+
 ## Open Questions
 
 - Which local persistence framework should Phase 1 use?
@@ -79,11 +95,6 @@ Impact: Income, bills, expenses, categories, budget periods, recurrence, money, 
   - Options: current period only, rolling horizon, or user-configurable reserve window.
   - Resolve when: Phase 1 calculation tests are written.
 
-- Which Gmail scopes are acceptable for the first ingestion build?
-  - Needed by: Phase 2 OAuth implementation and App Store privacy disclosures.
-  - Options: metadata plus targeted reads if feasible, read-only Gmail scope, or narrower provider-specific query flow.
-  - Resolve when: Gmail API proof of concept and privacy review are complete.
-
 - Where should AI parsing run?
   - Needed by: Phase 3 architecture and privacy controls.
   - Options: device-side where possible, backend service boundary, or hybrid redaction service.
@@ -99,10 +110,11 @@ Impact: Income, bills, expenses, categories, budget periods, recurrence, money, 
 - AI assists parsing and rule suggestions but does not own accounting truth.
 - User-confirmed structured records are the trusted financial state.
 - Markdown under `docs/` is durable AI context.
+- The first Gmail scope set is `profile`, `email`, and `https://www.googleapis.com/auth/gmail.readonly`, subject to OAuth implementation and privacy review before launch.
 
 ## Integration Decisions To Revisit Later
 
-- Gmail OAuth scopes after prototype and privacy review.
+- Gmail OAuth scopes after live OAuth implementation and privacy review.
 - Outlook provider abstraction after Gmail ingestion stabilizes.
 - Backend need after Phase 1 and before provider sync or AI parsing.
 - Analytics provider before beta.

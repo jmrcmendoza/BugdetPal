@@ -90,7 +90,7 @@ Backend should not become the source of truth for unconfirmed email-derived fina
 
 Gmail is the first automated ingestion provider. OAuth integration should:
 
-- Use least-privilege scopes practical for the scan and parsing workflow.
+- Use `profile`, `email`, and `https://www.googleapis.com/auth/gmail.readonly` for the first Gmail build. The read-only Gmail scope is intentionally broader than metadata-only access so BudgetPal can run user-controlled Gmail queries and deterministic parsing, but it must never mutate mailbox state.
 - Provide clear consent copy before connection.
 - Support disconnect and deletion behavior.
 - Respect sync boundaries chosen by the user.
@@ -127,6 +127,10 @@ Local notifications created by BudgetPal can be scheduled for reminders, but the
 - Trusted: user-created records and user-confirmed structured records.
 - Untrusted: raw email content, parser candidates, AI candidates, inferred categories, and duplicate suggestions before review.
 - Derived: Safe to Spend, upcoming bills, summaries, and dashboard values calculated from trusted records.
+
+Phase 2 introduces `ProposedFinancialRecord` in `BudgetPalCore` as an explicitly untrusted record type. It may carry parsed amount, date, merchant/payee, category hint, payment state, source reference, and confidence, but it is not trusted financial state and must not feed Safe to Spend until a later review flow converts a user-confirmed proposal into a trusted `Income`, `Bill`, or `Expense`.
+
+Persistent email source references should store stable provider metadata and hashes instead of raw subjects or body content where practical. Transient parsing candidates may carry sender, subject, and snippet while a scan is running, but debug summaries and persisted source references should minimize sensitive content.
 
 ## Testing Strategy
 
