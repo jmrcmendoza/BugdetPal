@@ -1,0 +1,510 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000001 /* BudgetPalApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* BudgetPalApp.swift */; };
+		A10000000000000000000002 /* BudgetPalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* BudgetPalStore.swift */; };
+		A10000000000000000000003 /* BudgetPalCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* BudgetPalCore.framework */; };
+		A10000000000000000000004 /* BudgetPalCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* BudgetPalCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000005 /* AdvancedBudgetingInsights.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* AdvancedBudgetingInsights.swift */; };
+		A10000000000000000000006 /* BudgetingCalculations.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* BudgetingCalculations.swift */; };
+		A10000000000000000000007 /* CloudSyncBackupModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* CloudSyncBackupModels.swift */; };
+		A10000000000000000000008 /* EmailIngestionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* EmailIngestionModels.swift */; };
+		A10000000000000000000009 /* EmailParsingAndReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* EmailParsingAndReview.swift */; };
+		A1000000000000000000000A /* FinanceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000028 /* FinanceModels.swift */; };
+		A1000000000000000000000B /* LaunchAnalyticsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000029 /* LaunchAnalyticsModels.swift */; };
+		A1000000000000000000000C /* LaunchAppStorePrivacyModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000002A /* LaunchAppStorePrivacyModels.swift */; };
+		A1000000000000000000000D /* LaunchCrashReportingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000002B /* LaunchCrashReportingModels.swift */; };
+		A1000000000000000000000E /* LaunchMonitoringModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000002C /* LaunchMonitoringModels.swift */; };
+		A1000000000000000000000F /* LaunchPrivacyModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000002D /* LaunchPrivacyModels.swift */; };
+		A10000000000000000000010 /* LaunchReadinessModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000002E /* LaunchReadinessModels.swift */; };
+		A10000000000000000000011 /* LaunchSupportModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000002F /* LaunchSupportModels.swift */; };
+		A10000000000000000000012 /* LaunchTestFlightModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000030 /* LaunchTestFlightModels.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A10000000000000000000050 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000060 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000071;
+			remoteInfo = BudgetPalCore;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A10000000000000000000053 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				A10000000000000000000004 /* BudgetPalCore.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		A10000000000000000000020 /* BudgetPal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BudgetPal.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000021 /* BudgetPalApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000022 /* BudgetPalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalStore.swift; sourceTree = "<group>"; };
+		A10000000000000000000023 /* AdvancedBudgetingInsights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedBudgetingInsights.swift; sourceTree = "<group>"; };
+		A10000000000000000000024 /* BudgetingCalculations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetingCalculations.swift; sourceTree = "<group>"; };
+		A10000000000000000000025 /* CloudSyncBackupModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncBackupModels.swift; sourceTree = "<group>"; };
+		A10000000000000000000026 /* EmailIngestionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailIngestionModels.swift; sourceTree = "<group>"; };
+		A10000000000000000000027 /* EmailParsingAndReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailParsingAndReview.swift; sourceTree = "<group>"; };
+		A10000000000000000000028 /* FinanceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinanceModels.swift; sourceTree = "<group>"; };
+		A10000000000000000000029 /* LaunchAnalyticsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAnalyticsModels.swift; sourceTree = "<group>"; };
+		A1000000000000000000002A /* LaunchAppStorePrivacyModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAppStorePrivacyModels.swift; sourceTree = "<group>"; };
+		A1000000000000000000002B /* LaunchCrashReportingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchCrashReportingModels.swift; sourceTree = "<group>"; };
+		A1000000000000000000002C /* LaunchMonitoringModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchMonitoringModels.swift; sourceTree = "<group>"; };
+		A1000000000000000000002D /* LaunchPrivacyModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchPrivacyModels.swift; sourceTree = "<group>"; };
+		A1000000000000000000002E /* LaunchReadinessModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchReadinessModels.swift; sourceTree = "<group>"; };
+		A1000000000000000000002F /* LaunchSupportModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchSupportModels.swift; sourceTree = "<group>"; };
+		A10000000000000000000030 /* LaunchTestFlightModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchTestFlightModels.swift; sourceTree = "<group>"; };
+		A10000000000000000000041 /* BudgetPalCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = BudgetPalCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A10000000000000000000054 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000003 /* BudgetPalCore.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000055 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A10000000000000000000031 /* BudgetPal */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000032 /* Sources */,
+				A10000000000000000000040 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A10000000000000000000032 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000033 /* BudgetPalApp */,
+				A10000000000000000000034 /* BudgetPalCore */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000033 /* BudgetPalApp */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000021 /* BudgetPalApp.swift */,
+				A10000000000000000000022 /* BudgetPalStore.swift */,
+			);
+			path = BudgetPalApp;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000034 /* BudgetPalCore */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000023 /* AdvancedBudgetingInsights.swift */,
+				A10000000000000000000024 /* BudgetingCalculations.swift */,
+				A10000000000000000000025 /* CloudSyncBackupModels.swift */,
+				A10000000000000000000026 /* EmailIngestionModels.swift */,
+				A10000000000000000000027 /* EmailParsingAndReview.swift */,
+				A10000000000000000000028 /* FinanceModels.swift */,
+				A10000000000000000000029 /* LaunchAnalyticsModels.swift */,
+				A1000000000000000000002A /* LaunchAppStorePrivacyModels.swift */,
+				A1000000000000000000002B /* LaunchCrashReportingModels.swift */,
+				A1000000000000000000002C /* LaunchMonitoringModels.swift */,
+				A1000000000000000000002D /* LaunchPrivacyModels.swift */,
+				A1000000000000000000002E /* LaunchReadinessModels.swift */,
+				A1000000000000000000002F /* LaunchSupportModels.swift */,
+				A10000000000000000000030 /* LaunchTestFlightModels.swift */,
+			);
+			path = BudgetPalCore;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000040 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000020 /* BudgetPal.app */,
+				A10000000000000000000041 /* BudgetPalCore.framework */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A10000000000000000000070 /* BudgetPal */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000090 /* Build configuration list for PBXNativeTarget "BudgetPal" */;
+			buildPhases = (
+				A10000000000000000000051 /* Sources */,
+				A10000000000000000000054 /* Frameworks */,
+				A10000000000000000000053 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A10000000000000000000052 /* PBXTargetDependency */,
+			);
+			name = BudgetPal;
+			productName = BudgetPal;
+			productReference = A10000000000000000000020 /* BudgetPal.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A10000000000000000000071 /* BudgetPalCore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000091 /* Build configuration list for PBXNativeTarget "BudgetPalCore" */;
+			buildPhases = (
+				A10000000000000000000056 /* Sources */,
+				A10000000000000000000055 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BudgetPalCore;
+			productName = BudgetPalCore;
+			productReference = A10000000000000000000041 /* BudgetPalCore.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A10000000000000000000060 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					A10000000000000000000070 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					A10000000000000000000071 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+				};
+			};
+			buildConfigurationList = A10000000000000000000092 /* Build configuration list for PBXProject "BudgetPal" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A10000000000000000000031 /* BudgetPal */;
+			productRefGroup = A10000000000000000000040 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A10000000000000000000070 /* BudgetPal */,
+				A10000000000000000000071 /* BudgetPalCore */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A10000000000000000000051 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* BudgetPalApp.swift in Sources */,
+				A10000000000000000000002 /* BudgetPalStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000056 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000005 /* AdvancedBudgetingInsights.swift in Sources */,
+				A10000000000000000000006 /* BudgetingCalculations.swift in Sources */,
+				A10000000000000000000007 /* CloudSyncBackupModels.swift in Sources */,
+				A10000000000000000000008 /* EmailIngestionModels.swift in Sources */,
+				A10000000000000000000009 /* EmailParsingAndReview.swift in Sources */,
+				A1000000000000000000000A /* FinanceModels.swift in Sources */,
+				A1000000000000000000000B /* LaunchAnalyticsModels.swift in Sources */,
+				A1000000000000000000000C /* LaunchAppStorePrivacyModels.swift in Sources */,
+				A1000000000000000000000D /* LaunchCrashReportingModels.swift in Sources */,
+				A1000000000000000000000E /* LaunchMonitoringModels.swift in Sources */,
+				A1000000000000000000000F /* LaunchPrivacyModels.swift in Sources */,
+				A10000000000000000000010 /* LaunchReadinessModels.swift in Sources */,
+				A10000000000000000000011 /* LaunchSupportModels.swift in Sources */,
+				A10000000000000000000012 /* LaunchTestFlightModels.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A10000000000000000000052 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000071 /* BudgetPalCore */;
+			targetProxy = A10000000000000000000050 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A10000000000000000000080 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		A10000000000000000000081 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A10000000000000000000082 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_ASSET_PATHS = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = BudgetPal;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jmrcmendoza.BudgetPal;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A10000000000000000000083 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_ASSET_PATHS = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = BudgetPal;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jmrcmendoza.BudgetPal;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A10000000000000000000084 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACH_O_TYPE = mh_dylib;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jmrcmendoza.BudgetPalCore;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A10000000000000000000085 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACH_O_TYPE = mh_dylib;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jmrcmendoza.BudgetPalCore;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A10000000000000000000090 /* Build configuration list for PBXNativeTarget "BudgetPal" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000082 /* Debug */,
+				A10000000000000000000083 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000091 /* Build configuration list for PBXNativeTarget "BudgetPalCore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000084 /* Debug */,
+				A10000000000000000000085 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000092 /* Build configuration list for PBXProject "BudgetPal" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000080 /* Debug */,
+				A10000000000000000000081 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A10000000000000000000060 /* Project object */;
+}

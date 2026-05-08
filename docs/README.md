@@ -21,6 +21,10 @@ Source of truth rule: this section is the only place that should name the active
 - [08-phase-6-cloud-sync-and-backup.md](08-phase-6-cloud-sync-and-backup.md): iCloud-first trusted-record sync, backup/restore, conflict handling, deletion/export, encryption, migration, offline behavior, status UI, and privacy documentation.
 - [09-phase-7-advanced-budgeting-intelligence.md](09-phase-7-advanced-budgeting-intelligence.md): Deterministic spending trends, bill increase detection, cash-crunch warnings, budget suggestions, recurring charge insights, Safe to Spend forecasts, unusual spending detection, user settings, explainable details, and privacy-safe notification suggestions.
 
+## Xcode Simulator Testing
+
+Open `BudgetPal.xcodeproj`, select the `BudgetPal` scheme, choose an iPhone Simulator, and run. Opening `Package.swift` is still useful for package-level work, but Simulator app testing should use the Xcode project.
+
 ## How AI Agents Should Update Checklists
 
 - Read this README, the current phase doc, [05-technical-architecture.md](05-technical-architecture.md), and [06-ai-working-context.md](06-ai-working-context.md) before coding.

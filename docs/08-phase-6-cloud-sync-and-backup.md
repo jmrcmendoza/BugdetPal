@@ -63,14 +63,14 @@ Deletion/export obligations:
   - Notes: Audit documented in this file under `Current Data Model Audit`, with source evidence in `Sources/BudgetPalCore/FinanceModels.swift`, `Sources/BudgetPalCore/EmailIngestionModels.swift`, and `Sources/BudgetPalCore/EmailParsingAndReview.swift`.
 
 - [x] Add core sync and backup policy contracts
-  - Context: The repository has a Swift package and local SwiftUI executable shell, but no production iOS app project or CloudKit wiring yet.
+  - Context: The repository has a Swift package and Xcode iOS Simulator app shell, but no CloudKit wiring yet.
   - Done when: Core types define trusted-record sync policy, local-only proposal/raw-content policy, backup migration, conflict handling, deletion, export, and sync status concepts.
   - Notes: Implemented `CloudSyncPolicy`, `CloudSyncRecordPolicy`, `SyncEnvelope`, `LocalFirstConflictResolver`, `BackupRestorePlan`, `CloudSyncStatusSummary`, `UserDataDeletionPlan`, and `UserDataExportManifest` in `Sources/BudgetPalCore/CloudSyncBackupModels.swift`. Covered by `Tests/BudgetPalCoreTests/CloudSyncBackupModelsTests.swift`.
 
 - [ ] Implement iCloud/CloudKit persistence adapter
   - Context: Core contracts need app-level CloudKit integration once an iOS target and persistence framework exist.
   - Done when: Trusted records sync through the user's private iCloud database, local changes queue offline, and restore can hydrate local storage.
-  - Notes: Deferred. The repo now contains a local SwiftUI executable app shell and file-backed persistence for Phase 1 testing, but it still has no production Xcode/iOS target, entitlements, CloudKit container, or CloudKit persistence adapter.
+  - Notes: Deferred. The repo now contains an Xcode iOS Simulator app shell and file-backed persistence for Phase 1 testing, but it still has no CloudKit entitlements, CloudKit container, or CloudKit persistence adapter.
 
 - [ ] Implement backup and restore UI
   - Context: Users need understandable setup, status, restore, retry, conflict, and recovery flows.

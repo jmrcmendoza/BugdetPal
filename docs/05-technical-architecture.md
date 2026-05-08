@@ -38,7 +38,7 @@ Phase 4 core launch-readiness contracts now live in `BudgetPalCore`:
 - `LaunchReadinessModels.swift` defines external beta readiness checks and uses iPhone 12 Pro as the primary launch QA device.
 - `LaunchTestFlightModels.swift`, `LaunchAppStorePrivacyModels.swift`, and `LaunchMonitoringModels.swift` define provider-neutral readiness, privacy disclosure, and post-launch monitoring contracts.
 
-These are core contracts only. They do not replace a production Xcode app project, TestFlight upload, App Store Connect metadata, analytics SDK configuration, crash symbolication, in-app support UI, accessibility QA, or launch QA.
+These are core contracts only. They do not replace TestFlight upload, App Store Connect metadata, analytics SDK configuration, crash symbolication, in-app support UI, accessibility QA, or launch QA.
 
 ## Privacy-First Hybrid Data Flow
 
@@ -104,7 +104,7 @@ Persistence should support:
 - Testable round-trips.
 - Clear separation between confirmed financial records and future proposed records.
 
-The initial runnable app shell uses file-backed JSON persistence in Application Support through `Sources/BudgetPalApp/BudgetPalStore.swift`. This is enough for manual local testing and app restart recovery; a production iOS persistence framework can still replace it before TestFlight if SwiftData, Core Data, or SQLite becomes a better fit.
+The initial runnable app shell uses file-backed JSON persistence in Application Support through `Sources/BudgetPalApp/BudgetPalStore.swift`. `BudgetPal.xcodeproj` wraps the app shell and `BudgetPalCore` in iOS Simulator-runnable Xcode targets. This is enough for manual local testing and app restart recovery; a production iOS persistence framework can still replace it before TestFlight if SwiftData, Core Data, or SQLite becomes a better fit.
 
 ## Cloud Sync And Backup
 

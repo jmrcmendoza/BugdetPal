@@ -130,7 +130,15 @@ Decision: Add a small SwiftUI executable target, `BudgetPalApp`, with file-backe
 
 Reason: The project had strong core contracts but no runnable app surface, and Phase 7 forecasts were carrying duplicated Safe to Spend logic. Manual app testing needs an actual dashboard and local record entry path, while all future surfaces need one deterministic calculator.
 
-Impact: `Package.swift` now exposes `BudgetPalApp`; `Sources/BudgetPalApp/BudgetPalApp.swift` and `BudgetPalStore.swift` provide a local dashboard, income/bill/expense entry, paid-state toggling, deletes, default categories, and Application Support persistence. `Sources/BudgetPalCore/BudgetingCalculations.swift` defines `SafeToSpendCalculator`, recurrence occurrence expansion, and default categories. Phase 7 forecast generation calls the shared calculator. The app shell is not yet a production Xcode/iOS/TestFlight project, and edit-in-place, onboarding, reminders, and full category management remain Phase 1 work.
+Impact: `Package.swift` now exposes `BudgetPalApp`; `Sources/BudgetPalApp/BudgetPalApp.swift` and `BudgetPalStore.swift` provide a local dashboard, income/bill/expense entry, paid-state toggling, deletes, default categories, and Application Support persistence. `Sources/BudgetPalCore/BudgetingCalculations.swift` defines `SafeToSpendCalculator`, recurrence occurrence expansion, and default categories. Phase 7 forecast generation calls the shared calculator. Edit-in-place, onboarding, reminders, full category management, signing, and TestFlight/archive setup remain future work.
+
+### 2026-05-08 - Add Xcode project for iOS Simulator testing
+
+Decision: Add `BudgetPal.xcodeproj` with a `BudgetPal` iOS app target and `BudgetPalCore` framework target that reuse the existing Swift source files.
+
+Reason: Opening the Swift package in Xcode exposed package schemes, but Xcode reported no supported run platform for the package executable, so the iOS Simulator could not launch the app.
+
+Impact: Developers should open `BudgetPal.xcodeproj` for Simulator testing, select the `BudgetPal` scheme, choose an iPhone Simulator such as `Velora iPhone 12 Pro`, and Run. Command-line verification succeeded with `xcodebuild -project BudgetPal.xcodeproj -scheme BudgetPal -destination 'platform=iOS Simulator,name=Velora iPhone 12 Pro' build`, followed by `simctl install` and `simctl launch`.
 
 ## Open Questions
 
