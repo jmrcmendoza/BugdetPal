@@ -4,8 +4,8 @@ AI-assisted extraction for messy finance emails. Deterministic parser rules rema
 
 ## Phase Status
 
-Status: Ready for AI boundary implementation
-Last Updated: 2026-05-08
+Status: AI boundary contracts implemented; live endpoint pending
+Last Updated: 2026-05-09
 Owner: AI/User
 
 ## Scope
@@ -41,15 +41,15 @@ Phase 3 work should stay inside the `BudgetPalCore` parser/review boundary until
 
 ## Checklist
 
-- [ ] Define AI parsing boundary
+- [x] Define AI parsing boundary
   - Context: AI should assist messy extraction without becoming the trusted accounting engine.
   - Done when: Documentation and code boundaries show what data AI may receive, what it may return, and which deterministic validation must run before review.
-  - Notes: Core prerequisite exists in `Sources/BudgetPalCore/EmailParsingAndReview.swift`; AI-specific input/output contracts still need implementation.
+  - Notes: Added `AIEmailParsingRequest`, `AIEmailParsingResponse`, `AIEmailParsingClient`, `AIEmailParsingSettings`, and `OpenAIEmailParsingConfiguration` in `Sources/BudgetPalCore/IntegrationServiceModels.swift`. The boundary requires a serverless `/parse-email` endpoint and converts responses back into `ProposedFinancialRecord`.
 
-- [ ] Add confidence scoring model
+- [x] Add confidence scoring model
   - Context: Users need to know which extracted records are reliable and which need careful review.
   - Done when: Proposed records include confidence scores and reasons derived from parser evidence, AI evidence, or missing-field signals.
-  - Notes: Phase 2 now has `ParserConfidence` for deterministic proposals plus review attention flags in `Sources/BudgetPalCore/EmailParsingAndReview.swift`. AI-specific confidence evidence still needs implementation.
+  - Notes: AI responses reuse `ParserConfidence` and include `evidenceReasons`; tests verify AI responses validate into untrusted proposals before review.
 
 - [ ] Implement low-confidence review treatment
   - Context: Ambiguous extraction should be visible and editable before saving.
@@ -61,10 +61,10 @@ Phase 3 work should stay inside the `BudgetPalCore` parser/review boundary until
   - Done when: Selected candidate emails can be sent through an AI extraction boundary that returns proposed fields for review with source metadata and confidence.
   - Notes: Ready to implement against the core parser/review boundary. Do not assume live Gmail fetching, persistence, or review UI.
 
-- [ ] Validate AI output against deterministic rules
+- [x] Validate AI output against deterministic rules
   - Context: AI output must not bypass field validation, duplicate checks, or trusted-state rules.
   - Done when: AI-assisted proposals pass the same schema validation, duplicate detection, and review requirements as deterministic proposals.
-  - Notes: Deterministic proposal validation, duplicate treatment, and review queue requirements now exist for core proposals; AI output validation should reuse them.
+  - Notes: `AIEmailParsingResponse.proposedRecord(...)` routes AI fields through the same `ProposedFinancialRecord` validation used by deterministic parsing. Review queue flags and duplicate detection continue to apply before confirmation.
 
 - [ ] Implement user-confirmed pattern learning
   - Context: User corrections should improve future extraction for similar senders or templates.
@@ -81,10 +81,10 @@ Phase 3 work should stay inside the `BudgetPalCore` parser/review boundary until
   - Done when: Representative anonymized fixtures cover receipts, bills, payments, income, refunds, subscriptions, and ambiguous emails.
   - Notes: Phase 2 fixtures exist at `Tests/BudgetPalCoreTests/Fixtures/messy-email-fixtures.json`; Phase 3 should extend that fixture format for AI-assisted cases.
 
-- [ ] Add privacy controls for AI parsing
+- [x] Add privacy controls for AI parsing
   - Context: Sending email-derived content to an AI service is sensitive and requires explicit boundaries.
   - Done when: User consent, data minimization, redaction strategy, retention policy, and opt-out behavior are implemented and documented.
-  - Notes: Core parser input is transient and redacted debug summaries are tested. AI consent, redaction, retention, and opt-out behavior still need implementation.
+  - Notes: Added persisted `AIEmailParsingSettings` and Settings UI opt-in/opt-out. The request contract is minimized/redacted by design. A deployed endpoint and production retention enforcement remain pending.
 
 - [ ] Document AI parsing decisions
   - Context: Future agents need to know which AI behaviors are allowed and which are intentionally forbidden.

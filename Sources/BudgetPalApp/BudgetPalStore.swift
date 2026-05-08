@@ -1,14 +1,25 @@
 import BudgetPalCore
 import Combine
 import Foundation
+import UserNotifications
 
 struct BudgetPalLocalState: Codable, Equatable {
     var categories: [BudgetCategory]
     var budgetPeriod: BudgetPeriod
+    var preferences: BudgetPreferences
+    var onboarding: OnboardingState
     var income: [Income]
     var bills: [Bill]
     var expenses: [Expense]
+    var paymentOverrides: [BillPaymentOverride]
+    var reminderPreferences: [ReminderPreference]
     var reviewQueue: ProposedRecordReviewQueue
+    var insightSettings: BudgetInsightSettings
+    var reminderSuggestionDecisions: [ReminderSuggestionDecision]
+    var gmailConnectionState: OAuthConnectionState
+    var aiParsingSettings: AIEmailParsingSettings
+    var cloudSyncStatus: CloudSyncStatusSummary
+    var firebaseSignals: FirebaseLaunchSignalSink
 
     static func empty(calendar: Calendar = Calendar(identifier: .gregorian)) -> BudgetPalLocalState {
         let now = Date()
@@ -25,69 +36,169 @@ struct BudgetPalLocalState: Codable, Equatable {
                 startDate: startDate,
                 endDate: endDate
             )) ?? fallbackPeriod(now: now),
+            preferences: .default,
+            onboarding: OnboardingState(),
             income: [],
             bills: [],
             expenses: [],
-            reviewQueue: ProposedRecordReviewQueue()
+            paymentOverrides: [],
+            reminderPreferences: [],
+            reviewQueue: ProposedRecordReviewQueue(),
+            insightSettings: BudgetInsightSettings(),
+            reminderSuggestionDecisions: [],
+            gmailConnectionState: .disconnected,
+            aiParsingSettings: AIEmailParsingSettings(),
+            cloudSyncStatus: CloudSyncStatusSummary(state: .notConfigured),
+            firebaseSignals: FirebaseLaunchSignalSink()
         )
     }
 
     private enum CodingKeys: String, CodingKey {
         case categories
         case budgetPeriod
+        case preferences
+        case onboarding
         case income
         case bills
         case expenses
+        case paymentOverrides
+        case reminderPreferences
         case reviewQueue
+        case insightSettings
+        case reminderSuggestionDecisions
+        case gmailConnectionState
+        case aiParsingSettings
+        case cloudSyncStatus
+        case firebaseSignals
     }
 
     init(
         categories: [BudgetCategory],
         budgetPeriod: BudgetPeriod,
+        preferences: BudgetPreferences,
+        onboarding: OnboardingState,
         income: [Income],
         bills: [Bill],
         expenses: [Expense],
-        reviewQueue: ProposedRecordReviewQueue
+        paymentOverrides: [BillPaymentOverride],
+        reminderPreferences: [ReminderPreference],
+        reviewQueue: ProposedRecordReviewQueue,
+        insightSettings: BudgetInsightSettings,
+        reminderSuggestionDecisions: [ReminderSuggestionDecision],
+        gmailConnectionState: OAuthConnectionState,
+        aiParsingSettings: AIEmailParsingSettings,
+        cloudSyncStatus: CloudSyncStatusSummary,
+        firebaseSignals: FirebaseLaunchSignalSink
     ) {
         self.categories = categories
         self.budgetPeriod = budgetPeriod
+        self.preferences = preferences
+        self.onboarding = onboarding
         self.income = income
         self.bills = bills
         self.expenses = expenses
+        self.paymentOverrides = paymentOverrides
+        self.reminderPreferences = reminderPreferences
         self.reviewQueue = reviewQueue
+        self.insightSettings = insightSettings
+        self.reminderSuggestionDecisions = reminderSuggestionDecisions
+        self.gmailConnectionState = gmailConnectionState
+        self.aiParsingSettings = aiParsingSettings
+        self.cloudSyncStatus = cloudSyncStatus
+        self.firebaseSignals = firebaseSignals
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.categories = try container.decode([BudgetCategory].self, forKey: .categories)
         self.budgetPeriod = try container.decode(BudgetPeriod.self, forKey: .budgetPeriod)
+        self.preferences = try container.decodeIfPresent(BudgetPreferences.self, forKey: .preferences) ?? .default
+        self.onboarding = try container.decodeIfPresent(OnboardingState.self, forKey: .onboarding) ?? OnboardingState()
         self.income = try container.decode([Income].self, forKey: .income)
         self.bills = try container.decode([Bill].self, forKey: .bills)
         self.expenses = try container.decode([Expense].self, forKey: .expenses)
-        self.reviewQueue = try container.decodeIfPresent(
-            ProposedRecordReviewQueue.self,
-            forKey: .reviewQueue
-        ) ?? ProposedRecordReviewQueue()
+        self.paymentOverrides = try container.decodeIfPresent([BillPaymentOverride].self, forKey: .paymentOverrides) ?? []
+        self.reminderPreferences = try container.decodeIfPresent([ReminderPreference].self, forKey: .reminderPreferences) ?? []
+        self.reviewQueue = try container.decodeIfPresent(ProposedRecordReviewQueue.self, forKey: .reviewQueue) ?? ProposedRecordReviewQueue()
+        self.insightSettings = try container.decodeIfPresent(BudgetInsightSettings.self, forKey: .insightSettings) ?? BudgetInsightSettings()
+        self.reminderSuggestionDecisions = try container.decodeIfPresent(
+            [ReminderSuggestionDecision].self,
+            forKey: .reminderSuggestionDecisions
+        ) ?? []
+        self.gmailConnectionState = try container.decodeIfPresent(OAuthConnectionState.self, forKey: .gmailConnectionState) ?? .disconnected
+        self.aiParsingSettings = try container.decodeIfPresent(AIEmailParsingSettings.self, forKey: .aiParsingSettings) ?? AIEmailParsingSettings()
+        self.cloudSyncStatus = try container.decodeIfPresent(CloudSyncStatusSummary.self, forKey: .cloudSyncStatus) ?? CloudSyncStatusSummary(state: .notConfigured)
+        self.firebaseSignals = try container.decodeIfPresent(FirebaseLaunchSignalSink.self, forKey: .firebaseSignals) ?? FirebaseLaunchSignalSink()
     }
 
     private static func fallbackPeriod(now: Date) -> BudgetPeriod {
-        try! BudgetPeriod(
+        (try? BudgetPeriod(
             name: "Current Period",
             startDate: now,
             endDate: now.addingTimeInterval(30 * 24 * 60 * 60)
-        )
+        ))!
+    }
+}
+
+protocol BillReminderScheduling {
+    func reconcile(bills: [Bill], preferences: [ReminderPreference], enabled: Bool)
+}
+
+struct UserNotificationBillReminderScheduler: BillReminderScheduling {
+    func reconcile(bills: [Bill], preferences: [ReminderPreference], enabled: Bool) {
+        guard enabled else {
+            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+            return
+        }
+
+        let activePreferences = preferences.filter(\.isEnabled)
+        for preference in activePreferences {
+            guard let bill = bills.first(where: { $0.id == preference.billID }),
+                  let triggerDate = Calendar.current.date(
+                    byAdding: .day,
+                    value: -preference.daysBeforeDue,
+                    to: bill.dueDate
+                  ) else { continue }
+
+            var components = Calendar.current.dateComponents([.year, .month, .day], from: triggerDate)
+            components.hour = preference.hour
+            components.minute = preference.minute
+
+            let content = UNMutableNotificationContent()
+            content.title = "Bill reminder"
+            content.body = "\(bill.name) is due soon."
+            content.sound = .default
+
+            let request = UNNotificationRequest(
+                identifier: "bill-\(bill.id.uuidString)-\(preference.id.uuidString)",
+                content: content,
+                trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: bill.recurrence != nil)
+            )
+            UNUserNotificationCenter.current().add(request)
+        }
     }
 }
 
 @MainActor
 final class BudgetPalStore: ObservableObject {
-    @Published private(set) var state = BudgetPalLocalState.empty()
+    @Published private(set) var state: BudgetPalLocalState
     @Published private(set) var lastError: String?
 
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
+    private let explicitStorageURL: URL?
+    private let reminderScheduler: BillReminderScheduling
+    private let requestsSystemNotifications: Bool
 
-    init() {
+    init(
+        storageURL: URL? = nil,
+        reminderScheduler: BillReminderScheduling = UserNotificationBillReminderScheduler(),
+        requestsSystemNotifications: Bool = true
+    ) {
+        self.explicitStorageURL = storageURL
+        self.reminderScheduler = reminderScheduler
+        self.requestsSystemNotifications = requestsSystemNotifications
+        self.state = BudgetPalLocalState.empty()
         encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -101,12 +212,18 @@ final class BudgetPalStore: ObservableObject {
             bills: state.bills,
             expenses: state.expenses,
             period: state.budgetPeriod,
-            today: Date()
+            today: Date(),
+            paymentOverrides: state.paymentOverrides,
+            currencyCode: state.preferences.currencyCode
         )
     }
 
     var expenseCategories: [BudgetCategory] {
         state.categories.filter { $0.kind == .expense }
+    }
+
+    var billCategories: [BudgetCategory] {
+        state.categories.filter { $0.kind == .bill }
     }
 
     var pendingReviewItems: [ReviewQueueItem] {
@@ -115,6 +232,22 @@ final class BudgetPalStore: ObservableObject {
 
     var pendingReviewCount: Int {
         pendingReviewItems.count
+    }
+
+    var insights: [BudgetInsight] {
+        AdvancedBudgetingInsightGenerator.generateInsights(
+            income: state.income,
+            bills: state.bills,
+            expenses: state.expenses,
+            categories: state.categories,
+            context: BudgetInsightGenerationContext(
+                currentPeriod: state.budgetPeriod,
+                today: Date(),
+                currencyCode: state.preferences.currencyCode,
+                paymentOverrides: state.paymentOverrides
+            ),
+            settings: state.insightSettings
+        )
     }
 
     func load() {
@@ -130,6 +263,35 @@ final class BudgetPalStore: ObservableObject {
             lastError = nil
         } catch {
             lastError = "Could not load local budget data."
+        }
+    }
+
+    func completeOnboarding(
+        cadence: BudgetCadence,
+        currencyCode: String,
+        remindersEnabled: Bool,
+        acceptedPrivacy: Bool
+    ) {
+        do {
+            state.preferences = try BudgetPreferences(
+                cadence: cadence,
+                currencyCode: currencyCode,
+                remindersEnabled: remindersEnabled,
+                aiParsingEnabled: state.preferences.aiParsingEnabled,
+                cloudSyncEnabled: state.preferences.cloudSyncEnabled
+            )
+            state.onboarding = OnboardingState(
+                completedAt: Date(),
+                acceptedLocalFirstPrivacy: acceptedPrivacy,
+                notificationPermissionPrompted: remindersEnabled
+            )
+            if remindersEnabled && requestsSystemNotifications {
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+            }
+            reconcileReminders()
+            save()
+        } catch {
+            lastError = "Could not save onboarding choices."
         }
     }
 
@@ -149,6 +311,23 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
+    func updateIncome(id: UUID, name: String, amountText: String, date: Date, repeatsMonthly: Bool) {
+        guard let index = state.income.firstIndex(where: { $0.id == id }) else { return }
+        do {
+            state.income[index] = try Income(
+                id: id,
+                name: name,
+                amount: try money(from: amountText),
+                receivedDate: date,
+                recurrence: repeatsMonthly ? try RecurrenceRule(frequency: .monthly) : nil,
+                categoryID: state.income[index].categoryID
+            )
+            save()
+        } catch {
+            lastError = "Could not update income."
+        }
+    }
+
     func addBill(
         name: String,
         amountText: String,
@@ -156,7 +335,9 @@ final class BudgetPalStore: ObservableObject {
         spendingTreatment: BillSpendingTreatment,
         dueDate: Date,
         isPaid: Bool,
-        repeatsMonthly: Bool
+        repeatsMonthly: Bool,
+        categoryID: UUID?,
+        reminderEnabled: Bool
     ) {
         do {
             let bill = try Bill(
@@ -167,12 +348,49 @@ final class BudgetPalStore: ObservableObject {
                 dueDate: dueDate,
                 paymentState: isPaid ? .paid(on: dueDate) : .unpaid,
                 recurrence: repeatsMonthly ? try RecurrenceRule(frequency: .monthly) : nil,
-                categoryID: state.categories.first { $0.kind == .bill }?.id
+                categoryID: categoryID ?? state.categories.first { $0.kind == .bill }?.id
             )
             state.bills.append(bill)
+            if reminderEnabled {
+                state.reminderPreferences.append(try ReminderPreference(billID: bill.id))
+            }
+            reconcileReminders()
             save()
         } catch {
             lastError = "Could not save bill."
+        }
+    }
+
+    func updateBill(
+        id: UUID,
+        name: String,
+        amountText: String,
+        amountType: BillAmountType,
+        spendingTreatment: BillSpendingTreatment,
+        dueDate: Date,
+        isPaid: Bool,
+        repeatsMonthly: Bool,
+        categoryID: UUID?,
+        reminderEnabled: Bool
+    ) {
+        guard let index = state.bills.firstIndex(where: { $0.id == id }) else { return }
+        do {
+            state.bills[index] = try Bill(
+                id: id,
+                name: name,
+                amount: try money(from: amountText),
+                amountType: amountType,
+                spendingTreatment: spendingTreatment,
+                dueDate: dueDate,
+                paymentState: isPaid ? .paid(on: dueDate) : .unpaid,
+                recurrence: repeatsMonthly ? try RecurrenceRule(frequency: .monthly) : nil,
+                categoryID: categoryID
+            )
+            setReminderEnabled(reminderEnabled, for: id)
+            reconcileReminders()
+            save()
+        } catch {
+            lastError = "Could not update bill."
         }
     }
 
@@ -191,14 +409,45 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
+    func updateExpense(id: UUID, name: String, amountText: String, date: Date, categoryID: UUID) {
+        guard let index = state.expenses.firstIndex(where: { $0.id == id }) else { return }
+        do {
+            state.expenses[index] = try Expense(
+                id: id,
+                name: name,
+                amount: try money(from: amountText),
+                spentAt: date,
+                categoryID: categoryID
+            )
+            save()
+        } catch {
+            lastError = "Could not update expense."
+        }
+    }
+
+    func addCategory(name: String, kind: CategoryKind) {
+        do {
+            state.categories.append(try BudgetCategory(name: name, kind: kind))
+            save()
+        } catch {
+            lastError = "Could not save category."
+        }
+    }
+
+    func deleteCategory(id: UUID) {
+        state.categories.removeAll { $0.id == id }
+        save()
+    }
+
     func confirmProposal(
         _ proposalID: UUID,
+        name: String,
+        amountText: String,
+        date: Date,
+        categoryID: UUID?,
         spendingTreatment: BillSpendingTreatment? = nil
     ) {
-        guard let item = state.reviewQueue.items.first(where: { $0.id == proposalID }),
-              let name = item.proposal.merchantOrPayee,
-              let amount = item.proposal.amount,
-              let date = item.proposal.dueDate ?? item.proposal.occurredAt else {
+        guard let item = state.reviewQueue.items.first(where: { $0.id == proposalID }) else {
             lastError = "Could not confirm proposal."
             return
         }
@@ -208,9 +457,9 @@ final class BudgetPalStore: ObservableObject {
                 proposalID: proposalID,
                 input: ProposedRecordConfirmationInput(
                     name: name,
-                    amount: amount,
+                    amount: try money(from: amountText),
                     date: date,
-                    categoryID: categoryID(for: item.proposal),
+                    categoryID: categoryID ?? self.categoryID(for: item.proposal),
                     paymentState: item.proposal.paymentState,
                     billAmountType: item.proposal.billAmountType,
                     billSpendingTreatment: spendingTreatment ?? item.proposal.billSpendingTreatment
@@ -232,13 +481,62 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
+    func deferProposal(_ proposalID: UUID) {
+        do {
+            try state.reviewQueue.deferProposal(proposalID: proposalID, until: nil)
+            save()
+        } catch {
+            lastError = "Could not defer proposal."
+        }
+    }
+
+    func mergeProposal(_ proposalID: UUID, into targetID: UUID) {
+        do {
+            try state.reviewQueue.merge(proposalID: proposalID, into: targetID)
+            save()
+        } catch {
+            lastError = "Could not merge proposal."
+        }
+    }
+
+    func enqueueSampleScan() {
+        do {
+            let source = try EmailMessageSourceReference(
+                provider: .gmail,
+                accountIdentifierHash: "sample_account",
+                messageID: UUID().uuidString,
+                internalDate: Date(),
+                senderDomain: "billing.example",
+                subjectHash: "sample"
+            )
+            let candidate = FinanceEmailCandidate(
+                source: source,
+                sender: "billing@example.com",
+                subject: "Receipt for Grocery Market",
+                receivedAt: Date(),
+                snippet: "Total $42.15 merchant: Grocery Market",
+                discoveryReasons: ["sample_finance_keyword"]
+            )
+            let content = try EmailMessageContent(bodyText: "Receipt\nmerchant: Grocery Market\nTotal $42.15\nDate: 2026-05-08")
+            let proposal = try DeterministicEmailParser.parse(candidate: candidate, content: content)
+            _ = try state.reviewQueue.enqueue(proposal)
+            save()
+        } catch {
+            lastError = "Could not create sample scan."
+        }
+    }
+
     func deleteIncome(at offsets: IndexSet) {
         state.income.removeOffsets(offsets)
         save()
     }
 
     func deleteBills(at offsets: IndexSet) {
+        let ids = offsets.map { state.bills[$0].id }
         state.bills.removeOffsets(offsets)
+        state.paymentOverrides.removeAll { ids.contains($0.billID) }
+        state.reminderPreferences.removeAll { ids.contains($0.billID) }
+        reconcileReminders()
         save()
     }
 
@@ -247,20 +545,115 @@ final class BudgetPalStore: ObservableObject {
         save()
     }
 
-    func togglePaidState(for billID: UUID) {
-        guard let index = state.bills.firstIndex(where: { $0.id == billID }) else { return }
-        switch state.bills[index].paymentState {
+    func togglePaidState(for billID: UUID, occurrenceDate: Date) {
+        guard let bill = state.bills.first(where: { $0.id == billID }) else { return }
+        let key = BillPaymentOverride.key(billID: billID, occurrenceDate: occurrenceDate)
+        let current = state.paymentOverrides.first(where: { $0.id == key })?.paymentState ?? bill.paymentState
+        let next: PaymentState
+        switch current {
         case .unpaid:
-            state.bills[index].paymentState = .paid(on: Date())
+            next = .paid(on: Date())
         case .paid:
-            state.bills[index].paymentState = .unpaid
+            next = .unpaid
         }
+
+        let override = BillPaymentOverride(
+            billID: billID,
+            occurrenceDate: occurrenceDate,
+            paymentState: next
+        )
+        state.paymentOverrides.removeAll { $0.id == key }
+        state.paymentOverrides.append(override)
+        save()
+    }
+
+    func setAIParsingEnabled(_ enabled: Bool) {
+        state.aiParsingSettings.isEnabled = enabled
+        state.aiParsingSettings.userConsentedAt = enabled ? Date() : nil
+        do {
+            state.preferences = try BudgetPreferences(
+                cadence: state.preferences.cadence,
+                currencyCode: state.preferences.currencyCode,
+                remindersEnabled: state.preferences.remindersEnabled,
+                aiParsingEnabled: enabled,
+                cloudSyncEnabled: state.preferences.cloudSyncEnabled
+            )
+        } catch {
+            lastError = "Could not update AI parsing setting."
+        }
+        save()
+    }
+
+    func disconnectGmail() {
+        state.gmailConnectionState = .disconnected
+        save()
+    }
+
+    func markGmailNeedsConfiguration() {
+        state.gmailConnectionState = .failed(.missingRequiredScope)
+        save()
+    }
+
+    func setCloudSyncEnabled(_ enabled: Bool) {
+        state.cloudSyncStatus = CloudSyncStatusSummary(state: enabled ? .idle : .notConfigured)
+        do {
+            state.preferences = try BudgetPreferences(
+                cadence: state.preferences.cadence,
+                currencyCode: state.preferences.currencyCode,
+                remindersEnabled: state.preferences.remindersEnabled,
+                aiParsingEnabled: state.preferences.aiParsingEnabled,
+                cloudSyncEnabled: enabled
+            )
+        } catch {
+            lastError = "Could not update cloud sync setting."
+        }
+        save()
+    }
+
+    func approveReminderSuggestion(_ insight: BudgetInsight) {
+        let billID = insight.detail.sourceRecords.first { $0.kind == .bill }?.id
+        state.reminderSuggestionDecisions.append(ReminderSuggestionDecision(
+            insightID: insight.id,
+            billID: billID,
+            state: .approved,
+            decidedAt: Date()
+        ))
+        if let billID, !state.reminderPreferences.contains(where: { $0.billID == billID }) {
+            do {
+                state.reminderPreferences.append(try ReminderPreference(billID: billID))
+            } catch {
+                lastError = "Could not approve reminder suggestion."
+            }
+        }
+        reconcileReminders()
+        save()
+    }
+
+    func dismissReminderSuggestion(_ insight: BudgetInsight) {
+        state.reminderSuggestionDecisions.append(ReminderSuggestionDecision(
+            insightID: insight.id,
+            state: .dismissed,
+            decidedAt: Date()
+        ))
+        save()
+    }
+
+    func exportManifest() -> UserDataExportManifest? {
+        try? UserDataExportManifest(id: UUID().uuidString, requestedAt: Date())
+    }
+
+    func deleteLocalData() {
+        state = BudgetPalLocalState.empty()
         save()
     }
 
     func isPaid(_ bill: Bill) -> Bool {
         if case .paid = bill.paymentState { return true }
         return false
+    }
+
+    func paymentState(for occurrence: BillOccurrence) -> PaymentState {
+        occurrence.paymentState
     }
 
     func billSubtitle(_ bill: Bill) -> String {
@@ -304,6 +697,30 @@ final class BudgetPalStore: ObservableObject {
 
     func reviewAmountLabel(for item: ReviewQueueItem) -> String {
         item.proposal.amount.map(money) ?? "Missing"
+    }
+
+    func reminderEnabled(for billID: UUID) -> Bool {
+        state.reminderPreferences.contains { $0.billID == billID && $0.isEnabled }
+    }
+
+    private func setReminderEnabled(_ enabled: Bool, for billID: UUID) {
+        if enabled {
+            if !state.reminderPreferences.contains(where: { $0.billID == billID }) {
+                if let preference = try? ReminderPreference(billID: billID) {
+                    state.reminderPreferences.append(preference)
+                }
+            }
+        } else {
+            state.reminderPreferences.removeAll { $0.billID == billID }
+        }
+    }
+
+    private func reconcileReminders() {
+        reminderScheduler.reconcile(
+            bills: state.bills,
+            preferences: state.reminderPreferences,
+            enabled: state.preferences.remindersEnabled
+        )
     }
 
     private func categoryID(for proposal: ProposedFinancialRecord) -> UUID? {
@@ -357,7 +774,7 @@ final class BudgetPalStore: ObservableObject {
                 withIntermediateDirectories: true
             )
             let data = try encoder.encode(state)
-            try data.write(to: url, options: [.atomic])
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
             lastError = nil
         } catch {
             lastError = "Could not save local budget data."
@@ -365,6 +782,9 @@ final class BudgetPalStore: ObservableObject {
     }
 
     private func storageURL() -> URL {
+        if let explicitStorageURL {
+            return explicitStorageURL
+        }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         return base
@@ -373,10 +793,10 @@ final class BudgetPalStore: ObservableObject {
     }
 
     private func money(from text: String) throws -> Money {
-        guard let decimal = Decimal(string: text) else {
+        guard let decimal = Decimal(string: text), decimal > 0 else {
             throw BudgetPalValidationError.nonPositiveAmount
         }
-        return Money(amount: decimal)
+        return Money(amount: decimal, currencyCode: state.preferences.currencyCode)
     }
 }
 

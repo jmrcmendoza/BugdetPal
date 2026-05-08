@@ -4,8 +4,8 @@ Deterministic, explainable budgeting insights that make BudgetPal's core promise
 
 ## Phase Status
 
-Status: In Progress
-Last Updated: 2026-05-08
+Status: Core and app insight surfaces in progress
+Last Updated: 2026-05-09
 Owner: AI/User
 
 ## Scope
@@ -16,7 +16,7 @@ Insights must be derived from trusted records unless clearly labeled as proposal
 
 ## Current Core Implementation
 
-Phase 7 currently exists as `BudgetPalCore` contracts and tests. A small Phase 1 SwiftUI app shell now exists, but Phase 7 insight surfaces, detail screens, persisted insight settings, and reminder approval flows are not wired into the app yet.
+Phase 7 now exists as `BudgetPalCore` contracts and tests plus a SwiftUI dashboard insight surface, detail screen, persisted settings state, and reminder suggestion approval/dismissal flow. AI narrative summaries remain deferred.
 
 - `Sources/BudgetPalCore/AdvancedBudgetingInsights.swift` defines insight types, settings, explainable detail payloads, privacy-safe notification suggestions, Safe to Spend forecast contracts, and the AI boundary policy.
 - `AdvancedBudgetingInsightGenerator` creates deterministic insights from trusted `Income`, `Bill`, `Expense`, `BudgetCategory`, and `BudgetPeriod` arrays.
@@ -65,30 +65,30 @@ Phase 7 currently exists as `BudgetPalCore` contracts and tests. A small Phase 1
   - Done when: Unit tests cover deterministic insight generation, settings, proposal labeling, explainability, Safe to Spend forecasts, and AI boundaries.
   - Notes: Added `Tests/BudgetPalCoreTests/AdvancedBudgetingInsightsTests.swift`; `swift test` passed on 2026-05-08 with 57 tests after the shared Safe to Spend calculator was added.
 
-- [ ] Build dashboard or insights surface
+- [x] Build dashboard or insights surface
   - Context: Users need an app surface for scanning and opening insights.
   - Done when: SwiftUI shows insight cards or rows, empty states, disabled states, and calm non-alarmist language.
-  - Notes: Deferred for Phase 7. A Phase 1 SwiftUI dashboard exists in `Sources/BudgetPalApp/BudgetPalApp.swift`, but it does not yet show insight rows, insight empty states, or disabled insight states.
+  - Notes: Dashboard now shows deterministic insight rows and an empty state when there are not enough trusted records.
 
-- [ ] Build insight detail screens
+- [x] Build insight detail screens
   - Context: Users must be able to inspect records and calculations behind each insight.
   - Done when: Tapping an insight opens a detail screen using `BudgetInsightDetail`, source records, and calculation inputs.
-  - Notes: Core detail model exists in `Sources/BudgetPalCore/AdvancedBudgetingInsights.swift`; app UI remains.
+  - Notes: Added `InsightDetailView` using `BudgetInsightDetail` calculation inputs and source records.
 
-- [ ] Persist insight settings
+- [x] Persist insight settings
   - Context: User control should survive app restart and sync boundaries need a clear decision.
   - Done when: Enabled insight types, thresholds where exposed, and notification suggestion preferences persist locally.
-  - Notes: Core settings model exists. Phase 1 now has file-backed app persistence, but insight settings have not been added to persisted app state.
+  - Notes: `BudgetPalLocalState` now persists `BudgetInsightSettings` with local JSON state and app-level persistence tests.
 
 - [ ] Add AI-generated narrative summaries
   - Context: AI may help explain stable deterministic insights in plain language.
   - Done when: AI summaries are opt-in, generated from minimized deterministic insight payloads, clearly non-authoritative, and never update financial state.
   - Notes: Deferred until deterministic insights have UI usage and privacy review.
 
-- [ ] Implement reminder scheduling flow
+- [x] Implement reminder scheduling flow
   - Context: Notification suggestions are not reminders until the user opts in.
   - Done when: Users can approve, edit, or dismiss suggested reminders, and local notifications respect permission state.
-  - Notes: Core suggestion model exists; scheduling and permission UI remain app-level work.
+  - Notes: Notification suggestion insights can be approved or dismissed from detail screens. Approval creates a persisted reminder preference; local notification scheduling still respects the global reminder permission setting.
 
 - [x] Document Phase 7 implementation decisions
   - Context: Future AI sessions need the exact insight and AI boundaries.

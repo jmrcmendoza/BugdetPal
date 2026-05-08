@@ -123,6 +123,42 @@ final class BudgetingCalculationsTests: XCTestCase {
         XCTAssertEqual(result.upcomingUnpaidBills.map(\.name), ["Credit Card"])
     }
 
+    func testRecurringBillPaymentOverrideAppliesToSingleOccurrence() throws {
+        let period = try may2026Period()
+        let billID = UUID(uuidString: "00000000-0000-0000-0000-000000000911")!
+        let bill = try Bill(
+            id: billID,
+            name: "Rent",
+            amount: Money(amount: 900),
+            dueDate: try date("2026-05-01T00:00:00Z"),
+            paymentState: .unpaid,
+            recurrence: try RecurrenceRule(frequency: .weekly)
+        )
+        let override = BillPaymentOverride(
+            billID: billID,
+            occurrenceDate: try date("2026-05-08T00:00:00Z"),
+            paymentState: .paid(on: try date("2026-05-08T00:00:00Z"))
+        )
+
+        let result = SafeToSpendCalculator.calculate(
+            income: [],
+            bills: [bill],
+            expenses: [],
+            period: period,
+            today: try date("2026-05-01T00:00:00Z"),
+            paymentOverrides: [override]
+        )
+
+        XCTAssertEqual(result.unpaidBills, Money(amount: 3_600))
+        XCTAssertEqual(result.paidBills, Money(amount: 900))
+        XCTAssertEqual(result.upcomingUnpaidBills.map { isoDate($0.dueDate) }, [
+            "2026-05-01",
+            "2026-05-15",
+            "2026-05-22",
+            "2026-05-29"
+        ])
+    }
+
     func testForecastDoesNotDoubleCountFutureIncome() throws {
         let period = try may2026Period()
         let forecast = AdvancedBudgetingInsightGenerator.makeSafeToSpendForecast(

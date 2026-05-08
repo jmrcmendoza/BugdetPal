@@ -28,6 +28,10 @@ let package = Package(
             name: "BudgetPalCoreTests",
             dependencies: ["BudgetPalCore"],
             resources: [.process("Fixtures")]
+        ),
+        .testTarget(
+            name: "BudgetPalAppTests",
+            dependencies: ["BudgetPalApp", "BudgetPalCore"]
         )
     ]
 )

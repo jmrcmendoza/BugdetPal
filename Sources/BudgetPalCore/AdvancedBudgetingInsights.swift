@@ -125,19 +125,22 @@ public struct BudgetInsightGenerationContext: Codable, Equatable, Sendable {
     public var today: Date
     public var forecastHorizonDays: Int
     public var currencyCode: String
+    public var paymentOverrides: [BillPaymentOverride]
 
     public init(
         currentPeriod: BudgetPeriod,
         comparisonPeriod: BudgetPeriod? = nil,
         today: Date,
         forecastHorizonDays: Int = 14,
-        currencyCode: String = "USD"
+        currencyCode: String = "USD",
+        paymentOverrides: [BillPaymentOverride] = []
     ) {
         self.currentPeriod = currentPeriod
         self.comparisonPeriod = comparisonPeriod
         self.today = today
         self.forecastHorizonDays = max(1, forecastHorizonDays)
         self.currencyCode = currencyCode
+        self.paymentOverrides = paymentOverrides
     }
 }
 
@@ -267,6 +270,7 @@ public enum AdvancedBudgetingInsightGenerator {
             expenses: expenses,
             period: context.currentPeriod,
             today: context.today,
+            paymentOverrides: context.paymentOverrides,
             currencyCode: context.currencyCode
         )
 

@@ -4,8 +4,8 @@ Beta readiness, TestFlight, privacy disclosures, analytics, crash reporting, sup
 
 ## Phase Status
 
-Status: Core launch-readiness contracts in progress
-Last Updated: 2026-05-08
+Status: App support surface and launch contracts in progress
+Last Updated: 2026-05-09
 Owner: AI/User
 
 ## Scope
@@ -32,7 +32,7 @@ Phase 4 prepares the iOS app for external testing and App Store launch after the
 - [ ] Add analytics plan
   - Context: The team needs product health signals without compromising privacy.
   - Done when: Analytics events are documented, minimized, implemented where approved, and exclude raw financial or email content.
-  - Notes: Partial implementation exists in `Sources/BudgetPalCore/LaunchPrivacyModels.swift` and `Sources/BudgetPalCore/LaunchAnalyticsModels.swift`. Analytics can be emitted only through `LaunchSignalAnalyticsAdapter`, which accepts `.analyticsEvent` signals and privacy-safe allowlisted fields. Tests in `Tests/BudgetPalCoreTests/LaunchPrivacyModelsTests.swift` and `Tests/BudgetPalCoreTests/LaunchAnalyticsModelsTests.swift` verify rejection of raw amounts, balances, merchant/payee labels, raw email terms, tokens, parser/AI payloads, support text, and unsupported signal kinds. This remains unchecked until an analytics provider is selected, configured, and verified in the app.
+  - Notes: Partial implementation exists in `Sources/BudgetPalCore/LaunchPrivacyModels.swift` and `Sources/BudgetPalCore/LaunchAnalyticsModels.swift`. Added `FirebaseLaunchSignalSink` configuration state for the approved Firebase stack, but Firebase SDK installation and app-level event emission remain unchecked until configured and verified.
 
 - [ ] Add crash reporting
   - Context: Beta and launch need visibility into app stability.
@@ -42,7 +42,7 @@ Phase 4 prepares the iOS app for external testing and App Store launch after the
 - [ ] Build support flow
   - Context: Users need a way to get help, report issues, and request deletion or disconnect guidance.
   - Done when: In-app support entry points, support contact, troubleshooting copy, and privacy/data deletion guidance are available.
-  - Notes: Partial support diagnostics and deletion/disconnect guidance are implemented in `Sources/BudgetPalCore/LaunchSupportModels.swift`, with privacy-safe diagnostic labels and a reminder not to include balances, bill names, merchant names, account numbers, raw email text, tokens, or sensitive screenshots. Covered by `Tests/BudgetPalCoreTests/LaunchSupportModelsTests.swift`. This remains unchecked until an in-app support entry point and support contact exist.
+  - Notes: Partial support diagnostics and deletion/disconnect guidance are implemented in core, and the Settings tab now includes an in-app support/privacy guidance surface plus local delete/export guidance. This remains unchecked until a real support contact/App Store URL and diagnostic submission path are configured.
 
 - [ ] Verify privacy and security review
   - Context: Budget and email integrations create user trust risk.

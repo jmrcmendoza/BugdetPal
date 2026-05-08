@@ -5,7 +5,7 @@ iCloud-first backup and sync for trusted BudgetPal records, without weakening th
 ## Phase Status
 
 Status: In Progress
-Last Updated: 2026-05-08
+Last Updated: 2026-05-09
 Owner: AI/User
 
 ## Scope
@@ -75,7 +75,7 @@ Deletion/export obligations:
 - [ ] Implement backup and restore UI
   - Context: Users need understandable setup, status, restore, retry, conflict, and recovery flows.
   - Done when: The app shows iCloud availability, last sync time, offline queued changes, restore progress, conflicts needing review, and recovery actions.
-  - Notes:
+  - Notes: Settings now exposes trusted-record sync state and local export/delete controls backed by core manifests. This remains unchecked until CloudKit availability, restore, retry, conflict review, and recovery actions are fully wired.
 
 - [ ] Implement local-first conflict handling in persistence
   - Context: Core conflict policy must be applied to real stored records and tombstones.
@@ -85,7 +85,7 @@ Deletion/export obligations:
 - [ ] Implement account, deletion, and export flows
   - Context: Cloud data increases user control and privacy obligations.
   - Done when: Users can delete local data, delete iCloud private database data, disconnect Gmail token state, and export structured retained records.
-  - Notes: Core deletion/export manifests exist in `Sources/BudgetPalCore/CloudSyncBackupModels.swift`; app UI and actual data operations remain.
+  - Notes: Core deletion/export manifests exist, and Settings now includes local delete and export-manifest preview controls. iCloud private database deletion, Gmail token deletion, and production export file generation remain.
 
 - [ ] Implement encryption and secure storage
   - Context: Financial data, Gmail token state, and proposal history are sensitive.

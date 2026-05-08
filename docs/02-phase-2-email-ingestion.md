@@ -5,7 +5,7 @@ Gmail-first OAuth integration for discovering finance emails and proposing detec
 ## Phase Status
 
 Status: In Progress
-Last Updated: 2026-05-08
+Last Updated: 2026-05-09
 Owner: AI/User
 
 ## Scope
@@ -66,10 +66,10 @@ Phase 2 adds Gmail ingestion only after the manual financial model is working. O
   - Done when: Core code can confirm, edit-by-confirmation, reject, merge, or defer proposed records, and only confirmed items become income, bills, or expenses.
   - Notes: Implemented in-memory core review queue contracts in `ProposedRecordReviewQueue`, `ReviewQueueItem`, `ReviewAttentionFlag`, `ProposedRecordConfirmationInput`, and `TrustedFinancialRecord` in `Sources/BudgetPalCore/EmailParsingAndReview.swift`. Tests cover confirm-to-trusted conversion only after review, low-confidence/missing-field treatment, reject, defer, and merge in `Tests/BudgetPalCoreTests/EmailParsingAndReviewTests.swift`. This is not a complete user-facing review queue.
 
-- [ ] Build user-facing review queue UI and persistence
+- [x] Build user-facing review queue UI and persistence
   - Context: Detected records need durable review state and user-visible controls before Gmail scanning can be tested end to end.
   - Done when: Users can open pending proposals, edit fields before confirmation, reject, merge, defer, and return after app restart without losing review state.
-  - Notes: Not implemented. The current review queue is a tested core contract only.
+  - Notes: Implemented a persisted Review Inbox in `Sources/BudgetPalApp/BudgetPalApp.swift` and `Sources/BudgetPalApp/BudgetPalStore.swift`. Users can inspect pending proposals, edit confirmation fields, confirm, reject, defer, and merge with another pending item; review state persists through `BudgetPalLocalState.reviewQueue`. A local sample scan exercises deterministic parsing without live Gmail credentials. Live Gmail OAuth/fetching remains unchecked provider work.
 
 - [x] Add duplicate detection
   - Context: Email scans may repeatedly encounter the same bill, receipt, or payment notice.

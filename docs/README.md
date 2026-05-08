@@ -4,7 +4,7 @@ BudgetPal is an iOS-first budgeting app for tracking income, bills, expenses, pa
 
 ## Current Phase
 
-Current Phase: Phase 1 - Foundation App Shell And Manual Budgeting
+Current Phase: Multi-phase app integration for Phases 1, 2, 3, 4, 6, and 7
 
 Source of truth rule: this section is the only place that should name the active phase. Phase documents may describe their own status, but future AI agents should update this pointer when the active implementation phase changes.
 
@@ -24,6 +24,17 @@ Source of truth rule: this section is the only place that should name the active
 ## Xcode Simulator Testing
 
 Open `BudgetPal.xcodeproj`, select the `BudgetPal` scheme, choose an iPhone Simulator, and run. Opening `Package.swift` is still useful for package-level work, but Simulator app testing should use the Xcode project.
+
+## Implementation Roadmap Snapshot
+
+As of 2026-05-09, phases 1, 2, 3, 4, 6, and 7 are being integrated in the runnable app with explicit separation between completed app behavior, compileable service contracts, and external-provider work that still requires real credentials, Apple/Firebase configuration, and production QA.
+
+- Phase 1 now has a runnable manual-budgeting surface with onboarding, local persistence, editable records, category assignment, per-occurrence recurring bill payment overrides, reminder preferences, dashboard quick actions, and app-level persistence tests.
+- Phase 2 has deterministic parser/review contracts plus persisted Review Inbox UI with edit-before-confirmation, reject, defer, merge, duplicate/missing-field flags, and a local sample scan. Live Gmail OAuth, Gmail API fetching, and production token configuration still require app credentials.
+- Phase 3 has AI parsing contracts for a serverless `/parse-email` boundary, OpenAI model defaults, user AI parsing settings, and validation back into proposed-record review. A deployed endpoint is still required before live AI parsing can run.
+- Phase 4 has privacy-safe launch signal contracts and a support/settings surface. Firebase SDK installation, signing, archive upload, App Store metadata, and launch QA remain release-configuration work.
+- Phase 6 has trusted-record sync policy contracts, backup/delete/export manifests, local UI state, and CloudKit-ready service boundaries. CloudKit entitlements/container setup and a production adapter remain pending.
+- Phase 7 has deterministic insights wired into the dashboard, detail screens, persisted settings, and reminder suggestion approval/dismissal. AI narrative summaries remain intentionally deferred.
 
 ## How AI Agents Should Update Checklists
 

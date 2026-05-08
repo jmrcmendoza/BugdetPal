@@ -36,14 +36,14 @@ public struct BillOccurrence: Codable, Equatable, Identifiable, Sendable {
     public var paymentState: PaymentState
     public var categoryID: BudgetCategory.ID?
 
-    public init(bill: Bill, dueDate: Date) {
+    public init(bill: Bill, dueDate: Date, paymentState: PaymentState? = nil) {
         self.id = "\(bill.id.uuidString):\(Self.identifierDate(dueDate))"
         self.billID = bill.id
         self.name = bill.name
         self.amount = bill.amount
         self.spendingTreatment = bill.spendingTreatment
         self.dueDate = dueDate
-        self.paymentState = bill.paymentState
+        self.paymentState = paymentState ?? bill.paymentState
         self.categoryID = bill.categoryID
     }
 
@@ -68,11 +68,16 @@ public enum RecurrenceOccurrenceGenerator {
     public static func billOccurrences(
         from bills: [Bill],
         in period: BudgetPeriod,
+        paymentOverrides: [BillPaymentOverride] = [],
         calendar: Calendar = Calendar(identifier: .gregorian)
     ) -> [BillOccurrence] {
         bills.flatMap { bill in
             occurrenceDates(startingAt: bill.dueDate, recurrence: bill.recurrence, in: period, calendar: calendar)
-                .map { BillOccurrence(bill: bill, dueDate: $0) }
+                .map { dueDate in
+                    let key = BillPaymentOverride.key(billID: bill.id, occurrenceDate: dueDate, calendar: calendar)
+                    let override = paymentOverrides.first { $0.id == key }
+                    return BillOccurrence(bill: bill, dueDate: dueDate, paymentState: override?.paymentState)
+                }
         }
         .sorted { $0.dueDate < $1.dueDate }
     }
@@ -160,6 +165,7 @@ public enum SafeToSpendCalculator {
         expenses: [Expense],
         period: BudgetPeriod,
         today: Date,
+        paymentOverrides: [BillPaymentOverride] = [],
         currencyCode: String = "USD",
         calendar: Calendar = Calendar(identifier: .gregorian)
     ) -> SafeToSpendResult {
@@ -171,6 +177,7 @@ public enum SafeToSpendCalculator {
         let billOccurrences = RecurrenceOccurrenceGenerator.billOccurrences(
             from: bills,
             in: period,
+            paymentOverrides: paymentOverrides,
             calendar: calendar
         )
         let periodExpenses = expenses.filter { period.contains($0.spentAt) }
