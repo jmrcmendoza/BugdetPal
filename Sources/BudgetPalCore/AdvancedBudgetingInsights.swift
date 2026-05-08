@@ -261,37 +261,23 @@ public enum AdvancedBudgetingInsightGenerator {
             to: context.today
         ) ?? context.currentPeriod.endDate
         let cappedHorizon = min(horizonEndDate, context.currentPeriod.endDate)
-        let periodIncome = sumMoney(
-            income.filter { context.currentPeriod.contains($0.receivedDate) }.map(\.amount),
+        let result = SafeToSpendCalculator.calculate(
+            income: income,
+            bills: bills,
+            expenses: expenses,
+            period: context.currentPeriod,
+            today: context.today,
             currencyCode: context.currencyCode
         )
-        let periodExpenses = sumMoney(
-            expenses.filter { context.currentPeriod.contains($0.spentAt) }.map(\.amount),
-            currencyCode: context.currencyCode
-        )
-        let unpaidBills = bills.filter { bill in
-            context.currentPeriod.contains(bill.dueDate) && bill.paymentState == .unpaid
-        }
-        let unpaidBillTotal = sumMoney(unpaidBills.map(\.amount), currencyCode: context.currencyCode)
-        let safeToSpend = periodIncome.amount - periodExpenses.amount - unpaidBillTotal.amount
-        var projectedMinimum = safeToSpend
-
-        for incomeRecord in income where context.currentPeriod.contains(incomeRecord.receivedDate) && incomeRecord.receivedDate > context.today && incomeRecord.receivedDate <= cappedHorizon && incomeRecord.amount.currencyCode == context.currencyCode {
-            projectedMinimum += incomeRecord.amount.amount
-        }
-
-        for expense in expenses where context.currentPeriod.contains(expense.spentAt) && expense.spentAt > context.today && expense.spentAt <= cappedHorizon && expense.amount.currencyCode == context.currencyCode {
-            projectedMinimum -= expense.amount.amount
-        }
 
         return SafeToSpendForecast(
             asOfDate: context.today,
             horizonEndDate: cappedHorizon,
-            currentPeriodSafeToSpend: Money(amount: safeToSpend, currencyCode: context.currencyCode),
-            projectedMinimumSafeToSpend: Money(amount: projectedMinimum, currencyCode: context.currencyCode),
-            incomeIncluded: periodIncome,
-            expensesIncluded: periodExpenses,
-            unpaidBillsIncluded: unpaidBillTotal
+            currentPeriodSafeToSpend: result.safeToSpend,
+            projectedMinimumSafeToSpend: result.safeToSpend,
+            incomeIncluded: result.periodIncome,
+            expensesIncluded: result.periodExpenses,
+            unpaidBillsIncluded: result.unpaidBills
         )
     }
 

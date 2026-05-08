@@ -61,10 +61,15 @@ Phase 2 adds Gmail ingestion only after the manual financial model is working. O
   - Done when: Parser stages produce structured proposed records with source, amount, date, merchant/payee, category hint, and confidence fields.
   - Notes: Implemented `DeterministicEmailParser`, `EmailMessageContent`, confidence reasons, deterministic kind/amount/date/payee/category extraction, and proposed-record creation in `Sources/BudgetPalCore/EmailParsingAndReview.swift`. Covered by `testDeterministicParserCreatesProposalsFromMessyFixtures` in `Tests/BudgetPalCoreTests/EmailParsingAndReviewTests.swift` using `Tests/BudgetPalCoreTests/Fixtures/messy-email-fixtures.json`.
 
-- [x] Build user review queue
+- [x] Build core review queue contract
   - Context: Detected records must be confirmed before affecting trusted financial state.
-  - Done when: Users can confirm, edit, reject, merge, or defer proposed records, and only confirmed items become income, bills, or expenses.
-  - Notes: Implemented `ProposedRecordReviewQueue`, `ReviewQueueItem`, `ReviewAttentionFlag`, `ProposedRecordConfirmationInput`, and `TrustedFinancialRecord` in `Sources/BudgetPalCore/EmailParsingAndReview.swift`. Tests cover confirm-to-trusted conversion only after review, low-confidence/missing-field treatment, reject, defer, and merge in `Tests/BudgetPalCoreTests/EmailParsingAndReviewTests.swift`.
+  - Done when: Core code can confirm, edit-by-confirmation, reject, merge, or defer proposed records, and only confirmed items become income, bills, or expenses.
+  - Notes: Implemented in-memory core review queue contracts in `ProposedRecordReviewQueue`, `ReviewQueueItem`, `ReviewAttentionFlag`, `ProposedRecordConfirmationInput`, and `TrustedFinancialRecord` in `Sources/BudgetPalCore/EmailParsingAndReview.swift`. Tests cover confirm-to-trusted conversion only after review, low-confidence/missing-field treatment, reject, defer, and merge in `Tests/BudgetPalCoreTests/EmailParsingAndReviewTests.swift`. This is not a complete user-facing review queue.
+
+- [ ] Build user-facing review queue UI and persistence
+  - Context: Detected records need durable review state and user-visible controls before Gmail scanning can be tested end to end.
+  - Done when: Users can open pending proposals, edit fields before confirmation, reject, merge, defer, and return after app restart without losing review state.
+  - Notes: Not implemented. The current review queue is a tested core contract only.
 
 - [x] Add duplicate detection
   - Context: Email scans may repeatedly encounter the same bill, receipt, or payment notice.

@@ -16,11 +16,12 @@ Insights must be derived from trusted records unless clearly labeled as proposal
 
 ## Current Core Implementation
 
-Phase 7 currently exists as `BudgetPalCore` contracts and tests because the repository still has no SwiftUI app target, local persistence adapter, or dashboard UI.
+Phase 7 currently exists as `BudgetPalCore` contracts and tests. A small Phase 1 SwiftUI app shell now exists, but Phase 7 insight surfaces, detail screens, persisted insight settings, and reminder approval flows are not wired into the app yet.
 
 - `Sources/BudgetPalCore/AdvancedBudgetingInsights.swift` defines insight types, settings, explainable detail payloads, privacy-safe notification suggestions, Safe to Spend forecast contracts, and the AI boundary policy.
 - `AdvancedBudgetingInsightGenerator` creates deterministic insights from trusted `Income`, `Bill`, `Expense`, `BudgetCategory`, and `BudgetPeriod` arrays.
-- `Tests/BudgetPalCoreTests/AdvancedBudgetingInsightsTests.swift` verifies trusted-record generation, settings opt-outs, Safe to Spend forecast behavior, proposal labeling, explainable sources, and AI boundary constraints.
+- `AdvancedBudgetingInsightGenerator` uses the shared Phase 1 `SafeToSpendCalculator` so forecasts do not duplicate or double-count core Safe to Spend math.
+- `Tests/BudgetPalCoreTests/AdvancedBudgetingInsightsTests.swift` verifies trusted-record generation, settings opt-outs, Safe to Spend forecast behavior, proposal labeling, explainable sources, and AI boundary constraints. `Tests/BudgetPalCoreTests/BudgetingCalculationsTests.swift` covers the shared calculator and forecast double-count protection.
 
 ## Checklist
 
@@ -37,7 +38,7 @@ Phase 7 currently exists as `BudgetPalCore` contracts and tests because the repo
 - [x] Add Safe to Spend forecast contracts
   - Context: Safe to Spend must remain deterministic and testable while future UI can show a forecast.
   - Done when: Forecast output exposes inputs and projected values without storing derived snapshots as financial truth.
-  - Notes: Implemented `SafeToSpendForecast` and `makeSafeToSpendForecast(...)` in `Sources/BudgetPalCore/AdvancedBudgetingInsights.swift`; covered by `testSafeToSpendForecastUsesTrustedStructuredRecordsOnly`.
+  - Notes: Implemented `SafeToSpendForecast` and `makeSafeToSpendForecast(...)` in `Sources/BudgetPalCore/AdvancedBudgetingInsights.swift`; it now delegates core period math to `SafeToSpendCalculator` in `Sources/BudgetPalCore/BudgetingCalculations.swift`. Covered by `testSafeToSpendForecastUsesTrustedStructuredRecordsOnly` and `testForecastDoesNotDoubleCountFutureIncome`.
 
 - [x] Add explainable insight detail model
   - Context: Every insight should be explainable from records users can inspect.
@@ -62,12 +63,12 @@ Phase 7 currently exists as `BudgetPalCore` contracts and tests because the repo
 - [x] Add Phase 7 tests
   - Context: Insight generation, Safe to Spend forecasts, privacy boundaries, and UI-ready states need regression protection.
   - Done when: Unit tests cover deterministic insight generation, settings, proposal labeling, explainability, Safe to Spend forecasts, and AI boundaries.
-  - Notes: Added `Tests/BudgetPalCoreTests/AdvancedBudgetingInsightsTests.swift`; `swift test` passed on 2026-05-08 with 53 tests.
+  - Notes: Added `Tests/BudgetPalCoreTests/AdvancedBudgetingInsightsTests.swift`; `swift test` passed on 2026-05-08 with 57 tests after the shared Safe to Spend calculator was added.
 
 - [ ] Build dashboard or insights surface
   - Context: Users need an app surface for scanning and opening insights.
   - Done when: SwiftUI shows insight cards or rows, empty states, disabled states, and calm non-alarmist language.
-  - Notes: Deferred because the repo currently contains only `BudgetPalCore` and no SwiftUI app target.
+  - Notes: Deferred for Phase 7. A Phase 1 SwiftUI dashboard exists in `Sources/BudgetPalApp/BudgetPalApp.swift`, but it does not yet show insight rows, insight empty states, or disabled insight states.
 
 - [ ] Build insight detail screens
   - Context: Users must be able to inspect records and calculations behind each insight.
@@ -77,7 +78,7 @@ Phase 7 currently exists as `BudgetPalCore` contracts and tests because the repo
 - [ ] Persist insight settings
   - Context: User control should survive app restart and sync boundaries need a clear decision.
   - Done when: Enabled insight types, thresholds where exposed, and notification suggestion preferences persist locally.
-  - Notes: Core settings model exists; local persistence framework is still an open Phase 1 decision.
+  - Notes: Core settings model exists. Phase 1 now has file-backed app persistence, but insight settings have not been added to persisted app state.
 
 - [ ] Add AI-generated narrative summaries
   - Context: AI may help explain stable deterministic insights in plain language.

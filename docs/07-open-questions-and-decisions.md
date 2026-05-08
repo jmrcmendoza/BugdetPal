@@ -124,12 +124,15 @@ Reason: The product promise is clarity from trusted records, not automated advic
 
 Impact: `AdvancedBudgetingAIBoundaryPolicy` forbids authoritative financial changes and untrusted-proposal-as-fact behavior. Future AI prompt work must be opt-in, minimized, documented, and covered by tests before any checklist item is marked complete.
 
-## Open Questions
+### 2026-05-08 - Phase 1 gets a runnable SwiftUI shell and shared Safe to Spend service
 
-- Which local persistence framework should Phase 1 use?
-  - Needed by: Phase 1 implementation.
-  - Options: SwiftData, Core Data, SQLite wrapper, or file-backed storage.
-  - Resolve when: The app scaffold and minimum iOS deployment target are chosen.
+Decision: Add a small SwiftUI executable target, `BudgetPalApp`, with file-backed JSON persistence for local manual testing, and move Safe to Spend plus recurrence expansion into reusable `BudgetPalCore` services.
+
+Reason: The project had strong core contracts but no runnable app surface, and Phase 7 forecasts were carrying duplicated Safe to Spend logic. Manual app testing needs an actual dashboard and local record entry path, while all future surfaces need one deterministic calculator.
+
+Impact: `Package.swift` now exposes `BudgetPalApp`; `Sources/BudgetPalApp/BudgetPalApp.swift` and `BudgetPalStore.swift` provide a local dashboard, income/bill/expense entry, paid-state toggling, deletes, default categories, and Application Support persistence. `Sources/BudgetPalCore/BudgetingCalculations.swift` defines `SafeToSpendCalculator`, recurrence occurrence expansion, and default categories. Phase 7 forecast generation calls the shared calculator. The app shell is not yet a production Xcode/iOS/TestFlight project, and edit-in-place, onboarding, reminders, and full category management remain Phase 1 work.
+
+## Open Questions
 
 - What is the first budget cadence?
   - Needed by: Onboarding and Safe to Spend.
@@ -169,6 +172,7 @@ Impact: `AdvancedBudgetingAIBoundaryPolicy` forbids authoritative financial chan
 - The first Gmail scope set is `profile`, `email`, and `https://www.googleapis.com/auth/gmail.readonly`, subject to OAuth implementation and privacy review before launch.
 - Basic budgeting backup should use iCloud/CloudKit private database sync first, with no custom backend dependency.
 - Advanced budgeting intelligence should derive facts from trusted records and label budget/reminder/recurring-charge suggestions as proposals.
+- The initial Phase 1 local testing shell uses file-backed JSON persistence before a production iOS persistence framework is selected.
 
 ## Integration Decisions To Revisit Later
 
@@ -184,6 +188,7 @@ Impact: `AdvancedBudgetingAIBoundaryPolicy` forbids authoritative financial chan
 - Support contact, support destination, and in-app support entry point before external beta.
 - Cross-device review queue sync after Gmail privacy handling, retention, and explicit consent are implemented.
 - AI narrative insight summaries after deterministic insights have UI usage, consent, minimization, and regression tests.
+- Production persistence framework choice before TestFlight if file-backed JSON is not sufficient.
 
 ## Moved Or Removed Checklist Items
 

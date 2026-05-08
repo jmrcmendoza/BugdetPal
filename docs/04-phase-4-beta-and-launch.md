@@ -22,7 +22,7 @@ Phase 4 prepares the iOS app for external testing and App Store launch after the
 - [ ] Prepare TestFlight build process
   - Context: Repeatable beta distribution reduces release mistakes.
   - Done when: Build, signing, versioning, release notes, and TestFlight upload steps are documented and successfully exercised.
-  - Notes: Partial core candidate validation exists in `Sources/BudgetPalCore/LaunchTestFlightModels.swift`, covering version, build number, privacy-safe release note label, and beta gate validation. Covered by `Tests/BudgetPalCoreTests/LaunchTestFlightModelsTests.swift`. This remains unchecked until an iOS app target, signing, archive/upload process, and exercised TestFlight build exist.
+  - Notes: Partial core candidate validation exists in `Sources/BudgetPalCore/LaunchTestFlightModels.swift`, covering version, build number, privacy-safe release note label, and beta gate validation. A local SwiftUI executable target now exists for manual testing, but this remains unchecked until a production Xcode/iOS target, signing, archive/upload process, and exercised TestFlight build exist.
 
 - [ ] Complete App Store privacy nutrition labels
   - Context: Budgeting and email-derived data require accurate App Store privacy disclosure.
