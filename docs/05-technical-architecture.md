@@ -22,6 +22,7 @@ BudgetPal is a native iOS budgeting app with a SwiftUI-first interface, local-fi
 
 - Presentation: SwiftUI screens, navigation, form state, dashboard components, and review queue UI.
 - Domain: income, bill, expense, category, budget period, paid/unpaid state, recurrence, and Safe to Spend calculation.
+- Insights: deterministic spending trends, bill increase detection, cash-crunch warnings, category suggestions, recurring-charge insights, Safe to Spend forecasts, unusual spending detection, user insight settings, explainable detail payloads, and privacy-safe reminder suggestions derived from trusted records.
 - Persistence: local storage for trusted records, app settings, and review/proposal state when needed.
 - Cloud sync and backup: iCloud/CloudKit private database sync for trusted records only, with local-first operation and no custom backend dependency for basic budgeting.
 - Integration: Gmail OAuth, provider sync jobs, email metadata retrieval, parser pipeline, and future Outlook support.
@@ -73,6 +74,16 @@ Cloud sync and backup:
 4. Other devices restore from trusted records and rebuild derived values such as Safe to Spend locally.
 5. Local-only proposal, parser, AI, Gmail token, raw email, raw AI payload, and diagnostic data remain out of cloud sync unless a later documented decision adds explicit consent, minimization, retention, and tests.
 6. Conflicts preserve local usability, merge trusted fields where deterministic, and surface ambiguous duplicates for review instead of silently replacing financial state.
+
+Advanced budgeting intelligence:
+
+1. Insight generation reads only trusted income, bills, expenses, categories, budget periods, and paid/unpaid state.
+2. Proposed records, parser candidates, AI-assisted proposals, raw Gmail content, raw AI payloads, and cached Safe to Spend snapshots are excluded from insight facts until a user confirms structured records.
+3. Deterministic insight rules run before any AI-generated narrative summary.
+4. Category budget suggestions, recurring-charge insights, and reminder suggestions are proposals only and must not create budgets, bills, reminders, or state changes without explicit user action.
+5. Safe to Spend forecasts are rebuilt locally from trusted records and remain deterministic/testable.
+6. Insight detail surfaces should show calculation inputs and source records that users can inspect.
+7. Notification/reminder suggestions may be privacy-safe prompts derived from trusted unpaid bills, but scheduling requires user control and notification permission.
 
 ## Local Persistence
 
@@ -187,6 +198,8 @@ Persistent email source references should store stable provider metadata and has
 
 Phase 6 records `EmailMessageSourceReference` and review queue state as local-only by default because they can reveal provider relationships and proposal history. Confirmed structured records may preserve only the user-approved financial fields needed for budgeting.
 
+Phase 7 records advanced insights as derived, UI-ready output from trusted records. `BudgetInsight`, `BudgetInsightDetail`, `BudgetInsightSettings`, `SafeToSpendForecast`, and `AdvancedBudgetingAIBoundaryPolicy` live in `Sources/BudgetPalCore/AdvancedBudgetingInsights.swift`. Insights are not financial state, and generated forecasts should not be synced or restored as truth.
+
 ## Testing Strategy
 
 - Unit tests for domain models, recurrence, paid/unpaid state, and Safe to Spend.
@@ -196,3 +209,4 @@ Phase 6 records `EmailMessageSourceReference` and review queue state as local-on
 - Privacy boundary tests where practical, including logging redaction and proposed-versus-confirmed record separation.
 - Launch readiness tests for privacy-safe analytics, crash reporting metadata, support diagnostics, TestFlight candidate gates, App Store privacy disclosure mapping, primary-device QA coverage, and post-launch monitoring contracts.
 - Cloud sync and backup tests for trusted-record sync policy, local-only proposal and raw-content policy, migration from local-only data, conflict handling, deletion/export boundaries, and offline/status contracts.
+- Advanced budgeting intelligence tests for deterministic insight generation, Safe to Spend forecast inputs, user-disabled insight states, proposal labeling, explainable source records, privacy-safe notification suggestions, and AI boundaries.

@@ -108,6 +108,22 @@ Reason: Local-first budgeting must keep working offline and should not allow rem
 
 Impact: Phase 6 needs sync metadata, tombstones, recovery statuses, deletion/export flows, and tests for trusted-record sync policy, local-only proposal policy, conflict handling, migration from local-only data, offline queueing, and restore boundaries.
 
+### 2026-05-08 - Phase 7 starts with deterministic explainable insights
+
+Decision: Advanced budgeting intelligence starts with deterministic core insight contracts before AI narrative summaries or app-level automation.
+
+Reason: BudgetPal's insights must be explainable from trusted records and Safe to Spend must remain deterministic, testable, and separate from parser candidates, AI proposals, raw Gmail content, and cached snapshots.
+
+Impact: `Sources/BudgetPalCore/AdvancedBudgetingInsights.swift` defines insight types, settings, detail payloads, Safe to Spend forecasts, privacy-safe reminder suggestions, and AI boundary policy. Category budget suggestions, recurring-charge insights, and notification suggestions are proposals only and do not create or mutate financial state.
+
+### 2026-05-08 - Phase 7 AI summaries are deferred behind deterministic insight stability
+
+Decision: AI may later summarize or explain deterministic insights, but AI must not generate authoritative insight eligibility, treat untrusted proposals as fact, change financial records, schedule reminders, or provide tax, credit, investment, legal, or professional financial advice.
+
+Reason: The product promise is clarity from trusted records, not automated advice or hidden financial state changes.
+
+Impact: `AdvancedBudgetingAIBoundaryPolicy` forbids authoritative financial changes and untrusted-proposal-as-fact behavior. Future AI prompt work must be opt-in, minimized, documented, and covered by tests before any checklist item is marked complete.
+
 ## Open Questions
 
 - Which local persistence framework should Phase 1 use?
@@ -130,6 +146,11 @@ Impact: Phase 6 needs sync metadata, tombstones, recovery statuses, deletion/exp
   - Options: current period only, rolling horizon, or user-configurable reserve window.
   - Resolve when: Phase 1 calculation tests are written.
 
+- Which Phase 7 insight thresholds should be exposed to users?
+  - Needed by: Insight settings UI.
+  - Options: simple on/off controls only, advanced per-insight thresholds, or preset sensitivity levels.
+  - Resolve when: Dashboard or insight settings UI is designed.
+
 - Where should AI parsing run?
   - Needed by: Phase 3 architecture and privacy controls.
   - Options: device-side where possible, backend service boundary, or hybrid redaction service.
@@ -147,6 +168,7 @@ Impact: Phase 6 needs sync metadata, tombstones, recovery statuses, deletion/exp
 - Markdown under `docs/` is durable AI context.
 - The first Gmail scope set is `profile`, `email`, and `https://www.googleapis.com/auth/gmail.readonly`, subject to OAuth implementation and privacy review before launch.
 - Basic budgeting backup should use iCloud/CloudKit private database sync first, with no custom backend dependency.
+- Advanced budgeting intelligence should derive facts from trusted records and label budget/reminder/recurring-charge suggestions as proposals.
 
 ## Integration Decisions To Revisit Later
 
@@ -161,6 +183,7 @@ Impact: Phase 6 needs sync metadata, tombstones, recovery statuses, deletion/exp
 - Crash reporting provider, symbol upload process, and SDK configuration before external beta.
 - Support contact, support destination, and in-app support entry point before external beta.
 - Cross-device review queue sync after Gmail privacy handling, retention, and explicit consent are implemented.
+- AI narrative insight summaries after deterministic insights have UI usage, consent, minimization, and regression tests.
 
 ## Moved Or Removed Checklist Items
 
