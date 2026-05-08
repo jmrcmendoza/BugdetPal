@@ -27,6 +27,17 @@ BudgetPal is a native iOS budgeting app with a SwiftUI-first interface, local-fi
 - AI boundary: optional extraction assistance that returns proposed fields, never trusted financial state.
 - Support services: analytics, crash reporting, support flow, and privacy/deletion flows when introduced.
 
+Phase 4 core launch-readiness contracts now live in `BudgetPalCore`:
+
+- `LaunchPrivacyModels.swift` defines privacy-safe launch signals and rejects sensitive labels such as raw amounts, balances, merchant/payee labels, raw email payload terms, tokens, parser/AI payloads, and support text.
+- `LaunchAnalyticsModels.swift` routes analytics through `LaunchSignalAnalyticsAdapter` so providers receive only privacy-reviewed analytics events.
+- `LaunchCrashReportingModels.swift` routes crash breadcrumbs and custom keys through privacy-reviewed launch signals.
+- `LaunchSupportModels.swift` defines privacy-safe support diagnostics and deletion/disconnect guidance without raw support message text.
+- `LaunchReadinessModels.swift` defines external beta readiness checks and uses iPhone 12 Pro as the primary launch QA device.
+- `LaunchTestFlightModels.swift`, `LaunchAppStorePrivacyModels.swift`, and `LaunchMonitoringModels.swift` define provider-neutral readiness, privacy disclosure, and post-launch monitoring contracts.
+
+These are core contracts only. They do not replace an iOS app target, TestFlight upload, App Store Connect metadata, analytics SDK configuration, crash symbolication, in-app support UI, accessibility QA, or launch QA.
+
 ## Privacy-First Hybrid Data Flow
 
 Trusted financial state:
@@ -141,3 +152,4 @@ Persistent email source references should store stable provider metadata and has
 - Parser fixture tests for email ingestion and AI-assisted extraction.
 - Review queue tests for confirm, edit, reject, merge, and duplicate behavior.
 - Privacy boundary tests where practical, including logging redaction and proposed-versus-confirmed record separation.
+- Launch readiness tests for privacy-safe analytics, crash reporting metadata, support diagnostics, TestFlight candidate gates, App Store privacy disclosure mapping, primary-device QA coverage, and post-launch monitoring contracts.

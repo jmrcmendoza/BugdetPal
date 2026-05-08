@@ -84,6 +84,14 @@ Reason: `Sources/BudgetPalCore/EmailParsingAndReview.swift` adds the missing cor
 
 Impact: AI output must still become proposed records only and pass through deterministic validation and review. Live Gmail OAuth, discovery, persistence, and review UI remain Phase 2 product work and should not be assumed by Phase 3 core code.
 
+### 2026-05-08 - Phase 4 launch services start as provider-neutral core contracts
+
+Decision: Analytics, crash reporting, support diagnostics, TestFlight readiness, App Store privacy disclosure mapping, beta readiness, and post-launch monitoring start as provider-neutral contracts in `BudgetPalCore`.
+
+Reason: The repository does not yet contain an iOS app target or third-party SDK setup. Provider-neutral contracts let launch-sensitive data flows be tested before SDKs, TestFlight, App Store Connect, or UI wiring are introduced.
+
+Impact: Analytics and crash reporting must flow through privacy-reviewed `LaunchSignal` adapters. Support diagnostics must use privacy-safe labels and avoid raw support message text. iPhone 12 Pro is the primary launch QA device. Provider choices, SDK configuration, symbolication, App Store metadata, and actual QA remain open until the app target exists.
+
 ## Open Questions
 
 - Which local persistence framework should Phase 1 use?
@@ -137,6 +145,9 @@ Impact: AI output must still become proposed records only and pass through deter
 - Crash reporting provider before beta.
 - AI model/provider and redaction approach before Phase 3.
 - Data deletion and export requirements before beta and App Store submission.
+- Analytics provider and SDK configuration before external beta.
+- Crash reporting provider, symbol upload process, and SDK configuration before external beta.
+- Support contact, support destination, and in-app support entry point before external beta.
 
 ## Moved Or Removed Checklist Items
 
