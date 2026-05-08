@@ -25,6 +25,7 @@ final class FinanceModelsTests: XCTestCase {
         let bill = try Bill(
             name: "Rent",
             amount: Money(amount: 1_500),
+            amountType: .fixed,
             dueDate: paidDate,
             paymentState: .paid(on: paidDate),
             recurrence: monthly,
@@ -39,10 +40,28 @@ final class FinanceModelsTests: XCTestCase {
         )
 
         XCTAssertEqual(income.categoryID, paycheckCategory.id)
+        XCTAssertEqual(bill.amountType, .fixed)
         XCTAssertEqual(bill.paymentState, .paid(on: paidDate))
         XCTAssertEqual(expense.categoryID, groceriesCategory.id)
         XCTAssertTrue(period.contains(paidDate))
         XCTAssertFalse(period.contains(periodEnd))
+    }
+
+    func testCreatesVariableEstimateBillForCreditCardStyleObligations() throws {
+        let dueDate = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-05-25T00:00:00Z"))
+        let bill = try Bill(
+            name: "Credit Card",
+            amount: Money(amount: 800),
+            amountType: .variableEstimate,
+            spendingTreatment: .expensesTrackedSeparately,
+            dueDate: dueDate,
+            recurrence: try RecurrenceRule(frequency: .monthly)
+        )
+
+        XCTAssertEqual(bill.amountType, .variableEstimate)
+        XCTAssertEqual(bill.spendingTreatment, .expensesTrackedSeparately)
+        XCTAssertEqual(bill.amount, Money(amount: 800))
+        XCTAssertEqual(bill.recurrence?.frequency, .monthly)
     }
 
     func testRejectsInvalidModelFields() throws {
@@ -95,5 +114,29 @@ final class FinanceModelsTests: XCTestCase {
         let decoded = try decoder.decode(Bill.self, from: data)
 
         XCTAssertEqual(decoded, bill)
+    }
+
+    func testDecodesLegacyBillWithoutAmountTypeAsFixed() throws {
+        let json = """
+        {
+          "id": "00000000-0000-0000-0000-00000000b001",
+          "name": "Legacy Electric",
+          "amount": {
+            "amount": 126.45,
+            "currencyCode": "USD"
+          },
+          "dueDate": "2026-05-08T00:00:00Z",
+          "paymentState": {
+            "unpaid": {}
+          }
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        let bill = try decoder.decode(Bill.self, from: Data(json.utf8))
+
+        XCTAssertEqual(bill.amountType, .fixed)
+        XCTAssertEqual(bill.spendingTreatment, .countsAsBill)
     }
 }

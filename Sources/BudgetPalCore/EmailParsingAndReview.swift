@@ -54,23 +54,29 @@ public struct ProposedRecordConfirmationInput: Equatable, Sendable {
     public var date: Date
     public var categoryID: UUID?
     public var paymentState: PaymentState?
+    public var billAmountType: BillAmountType?
+    public var billSpendingTreatment: BillSpendingTreatment?
 
     public init(
         name: String,
         amount: Money,
         date: Date,
         categoryID: UUID? = nil,
-        paymentState: PaymentState? = nil
+        paymentState: PaymentState? = nil,
+        billAmountType: BillAmountType? = nil,
+        billSpendingTreatment: BillSpendingTreatment? = nil
     ) {
         self.name = name
         self.amount = amount
         self.date = date
         self.categoryID = categoryID
         self.paymentState = paymentState
+        self.billAmountType = billAmountType
+        self.billSpendingTreatment = billSpendingTreatment
     }
 }
 
-public struct ProposedRecordReviewQueue: Equatable, Sendable {
+public struct ProposedRecordReviewQueue: Codable, Equatable, Sendable {
     public private(set) var items: [ReviewQueueItem]
     public private(set) var confirmedSourceFingerprints: Set<String>
 
@@ -171,6 +177,8 @@ public struct ProposedRecordReviewQueue: Equatable, Sendable {
             return .bill(try Bill(
                 name: input.name,
                 amount: input.amount,
+                amountType: input.billAmountType ?? proposal.billAmountType ?? .fixed,
+                spendingTreatment: input.billSpendingTreatment ?? proposal.billSpendingTreatment ?? .countsAsBill,
                 dueDate: input.date,
                 paymentState: input.paymentState ?? proposal.paymentState ?? .unpaid,
                 categoryID: input.categoryID
@@ -211,6 +219,7 @@ public enum DeterministicEmailParser {
         let amount = extractAmount(from: combinedText)
         let parsedDate = extractISODate(from: combinedText)
         let payee = extractPayee(from: candidate, text: combinedText)
+        let isCreditCardStatement = isCreditCardStatement(text: lowercased)
         let confidence = try confidence(
             kind: kind,
             amount: amount,
@@ -229,6 +238,8 @@ public enum DeterministicEmailParser {
             merchantOrPayee: payee,
             categoryHint: categoryHint(for: kind, text: lowercased),
             paymentState: kind == .bill ? .unpaid : nil,
+            billAmountType: kind == .bill && isCreditCardStatement ? .variableEstimate : nil,
+            billSpendingTreatment: kind == .bill && isCreditCardStatement ? .expensesTrackedSeparately : nil,
             confidence: confidence,
             createdAt: now
         )
@@ -345,6 +356,20 @@ public enum DeterministicEmailParser {
 
     private static func containsAny(_ needles: [String], in text: String) -> Bool {
         needles.contains { text.contains($0) }
+    }
+
+    private static func isCreditCardStatement(text: String) -> Bool {
+        containsAny(
+            [
+                "credit card",
+                "card statement",
+                "statement balance",
+                "minimum payment",
+                "minimum amount due",
+                "available credit"
+            ],
+            in: text
+        )
     }
 
     private static func cleanPayee(_ value: String) -> String? {

@@ -31,6 +31,7 @@ public struct BillOccurrence: Codable, Equatable, Identifiable, Sendable {
     public var billID: UUID
     public var name: String
     public var amount: Money
+    public var spendingTreatment: BillSpendingTreatment
     public var dueDate: Date
     public var paymentState: PaymentState
     public var categoryID: BudgetCategory.ID?
@@ -40,6 +41,7 @@ public struct BillOccurrence: Codable, Equatable, Identifiable, Sendable {
         self.billID = bill.id
         self.name = bill.name
         self.amount = bill.amount
+        self.spendingTreatment = bill.spendingTreatment
         self.dueDate = dueDate
         self.paymentState = bill.paymentState
         self.categoryID = bill.categoryID
@@ -180,8 +182,10 @@ public enum SafeToSpendCalculator {
             if case .paid = $0.paymentState { return true }
             return false
         }
-        let unpaidBillTotal = sumMoney(unpaidBillOccurrences.map(\.amount), currencyCode: currencyCode)
-        let paidBillTotal = sumMoney(paidBillOccurrences.map(\.amount), currencyCode: currencyCode)
+        let countedUnpaidBillOccurrences = unpaidBillOccurrences.filter(\.spendingTreatment.countsInSafeToSpend)
+        let countedPaidBillOccurrences = paidBillOccurrences.filter(\.spendingTreatment.countsInSafeToSpend)
+        let unpaidBillTotal = sumMoney(countedUnpaidBillOccurrences.map(\.amount), currencyCode: currencyCode)
+        let paidBillTotal = sumMoney(countedPaidBillOccurrences.map(\.amount), currencyCode: currencyCode)
         let safeToSpend = incomeTotal.amount - expenseTotal.amount - unpaidBillTotal.amount
 
         return SafeToSpendResult(

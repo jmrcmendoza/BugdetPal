@@ -87,6 +87,20 @@ public enum RecurrenceFrequency: String, Codable, Equatable, Sendable {
     case yearly
 }
 
+public enum BillAmountType: String, Codable, Equatable, Sendable {
+    case fixed
+    case variableEstimate
+}
+
+public enum BillSpendingTreatment: String, Codable, Equatable, Sendable {
+    case countsAsBill
+    case expensesTrackedSeparately
+
+    public var countsInSafeToSpend: Bool {
+        self == .countsAsBill
+    }
+}
+
 public struct RecurrenceRule: Codable, Equatable, Sendable {
     public var frequency: RecurrenceFrequency
     public var interval: Int
@@ -143,6 +157,8 @@ public struct Bill: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var amount: Money
+    public var amountType: BillAmountType
+    public var spendingTreatment: BillSpendingTreatment
     public var dueDate: Date
     public var paymentState: PaymentState
     public var recurrence: RecurrenceRule?
@@ -152,6 +168,8 @@ public struct Bill: Codable, Equatable, Identifiable, Sendable {
         id: UUID = UUID(),
         name: String,
         amount: Money,
+        amountType: BillAmountType = .fixed,
+        spendingTreatment: BillSpendingTreatment = .countsAsBill,
         dueDate: Date,
         paymentState: PaymentState = .unpaid,
         recurrence: RecurrenceRule? = nil,
@@ -167,10 +185,40 @@ public struct Bill: Codable, Equatable, Identifiable, Sendable {
         self.id = id
         self.name = name
         self.amount = amount
+        self.amountType = amountType
+        self.spendingTreatment = spendingTreatment
         self.dueDate = dueDate
         self.paymentState = paymentState
         self.recurrence = recurrence
         self.categoryID = categoryID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case amount
+        case amountType
+        case spendingTreatment
+        case dueDate
+        case paymentState
+        case recurrence
+        case categoryID
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.amount = try container.decode(Money.self, forKey: .amount)
+        self.amountType = try container.decodeIfPresent(BillAmountType.self, forKey: .amountType) ?? .fixed
+        self.spendingTreatment = try container.decodeIfPresent(
+            BillSpendingTreatment.self,
+            forKey: .spendingTreatment
+        ) ?? .countsAsBill
+        self.dueDate = try container.decode(Date.self, forKey: .dueDate)
+        self.paymentState = try container.decode(PaymentState.self, forKey: .paymentState)
+        self.recurrence = try container.decodeIfPresent(RecurrenceRule.self, forKey: .recurrence)
+        self.categoryID = try container.decodeIfPresent(BudgetCategory.ID.self, forKey: .categoryID)
     }
 }
 

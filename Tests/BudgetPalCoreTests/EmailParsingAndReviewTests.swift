@@ -95,6 +95,49 @@ final class EmailParsingAndReviewTests: XCTestCase {
         XCTAssertEqual(expense.categoryID, category.id)
     }
 
+    func testCreditCardStatementProposalConfirmsAsPaymentOnlyVariableBill() throws {
+        let receivedAt = try date("2026-05-08T00:00:00Z")
+        let candidate = FinanceEmailCandidate(
+            source: try source(messageID: "card-statement", internalDate: receivedAt),
+            sender: "statements@card.example",
+            subject: "Your credit card statement is ready",
+            receivedAt: receivedAt,
+            snippet: "Statement balance $843.22 due date 2026-05-25"
+        )
+        let proposal = try DeterministicEmailParser.parse(
+            candidate: candidate,
+            content: try EmailMessageContent(
+                bodyText: "Biller: Card Example\nStatement balance: $843.22\nMinimum payment due on 2026-05-25"
+            ),
+            now: receivedAt
+        )
+
+        XCTAssertEqual(proposal.kind, .bill)
+        XCTAssertEqual(proposal.billAmountType, .variableEstimate)
+        XCTAssertEqual(proposal.billSpendingTreatment, .expensesTrackedSeparately)
+
+        var queue = ProposedRecordReviewQueue()
+        _ = try queue.enqueue(proposal)
+        let trusted = try queue.confirm(
+            proposalID: proposal.id,
+            input: ProposedRecordConfirmationInput(
+                name: try XCTUnwrap(proposal.merchantOrPayee),
+                amount: try XCTUnwrap(proposal.amount),
+                date: try XCTUnwrap(proposal.dueDate),
+                paymentState: proposal.paymentState,
+                billAmountType: proposal.billAmountType,
+                billSpendingTreatment: proposal.billSpendingTreatment
+            ),
+            confirmedAt: receivedAt
+        )
+
+        guard case let .bill(bill) = trusted else {
+            return XCTFail("Expected confirmed bill")
+        }
+        XCTAssertEqual(bill.amountType, .variableEstimate)
+        XCTAssertEqual(bill.spendingTreatment, .expensesTrackedSeparately)
+    }
+
     func testReviewQueueSupportsRejectDeferAndMerge() throws {
         let first = try proposal(messageID: "one")
         let second = try proposal(messageID: "two")

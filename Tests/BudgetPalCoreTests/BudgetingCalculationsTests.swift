@@ -82,6 +82,47 @@ final class BudgetingCalculationsTests: XCTestCase {
         )
     }
 
+    func testCreditCardSettlementDoesNotDoubleCountTrackedExpenses() throws {
+        let period = try may2026Period()
+        let expenseCategory = try XCTUnwrap(try DefaultBudgetCategories.all().first { $0.kind == .expense })
+
+        let result = SafeToSpendCalculator.calculate(
+            income: [
+                try Income(
+                    name: "Paycheck",
+                    amount: Money(amount: 2_000),
+                    receivedDate: try date("2026-05-01T00:00:00Z")
+                )
+            ],
+            bills: [
+                try Bill(
+                    name: "Credit Card",
+                    amount: Money(amount: 500),
+                    amountType: .variableEstimate,
+                    spendingTreatment: .expensesTrackedSeparately,
+                    dueDate: try date("2026-05-25T00:00:00Z"),
+                    paymentState: .unpaid,
+                    recurrence: try RecurrenceRule(frequency: .monthly)
+                )
+            ],
+            expenses: [
+                try Expense(
+                    name: "Card purchase",
+                    amount: Money(amount: 500),
+                    spentAt: try date("2026-05-05T00:00:00Z"),
+                    categoryID: expenseCategory.id
+                )
+            ],
+            period: period,
+            today: try date("2026-05-08T00:00:00Z")
+        )
+
+        XCTAssertEqual(result.periodExpenses, Money(amount: 500))
+        XCTAssertEqual(result.unpaidBills, .zero)
+        XCTAssertEqual(result.safeToSpend, Money(amount: 1_500))
+        XCTAssertEqual(result.upcomingUnpaidBills.map(\.name), ["Credit Card"])
+    }
+
     func testForecastDoesNotDoubleCountFutureIncome() throws {
         let period = try may2026Period()
         let forecast = AdvancedBudgetingInsightGenerator.makeSafeToSpendForecast(

@@ -203,6 +203,8 @@ public struct ProposedFinancialRecord: Codable, Equatable, Identifiable, Sendabl
     public var merchantOrPayee: String?
     public var categoryHint: String?
     public var paymentState: PaymentState?
+    public var billAmountType: BillAmountType?
+    public var billSpendingTreatment: BillSpendingTreatment?
     public var confidence: ParserConfidence
     public var reviewState: ProposedRecordReviewState
     public var createdAt: Date
@@ -218,6 +220,8 @@ public struct ProposedFinancialRecord: Codable, Equatable, Identifiable, Sendabl
         merchantOrPayee: String? = nil,
         categoryHint: String? = nil,
         paymentState: PaymentState? = nil,
+        billAmountType: BillAmountType? = nil,
+        billSpendingTreatment: BillSpendingTreatment? = nil,
         confidence: ParserConfidence,
         reviewState: ProposedRecordReviewState = .pending,
         createdAt: Date = Date()
@@ -236,6 +240,8 @@ public struct ProposedFinancialRecord: Codable, Equatable, Identifiable, Sendabl
         self.merchantOrPayee = merchantOrPayee
         self.categoryHint = categoryHint
         self.paymentState = paymentState
+        self.billAmountType = billAmountType
+        self.billSpendingTreatment = billSpendingTreatment
         self.confidence = confidence
         self.reviewState = reviewState
         self.createdAt = createdAt

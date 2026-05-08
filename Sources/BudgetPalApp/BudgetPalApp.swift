@@ -27,6 +27,12 @@ private struct RootView: View {
                 .tabItem {
                     Label("Records", systemImage: "list.bullet.rectangle")
                 }
+
+            ReviewInboxView()
+                .tabItem {
+                    Label("Inbox", systemImage: "tray.full")
+                }
+                .badge(store.pendingReviewCount)
         }
         .onAppear {
             store.load()
@@ -72,7 +78,7 @@ private struct DashboardView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Text(store.money(bill.amount))
+                                Text(store.billAmountLabel(bill))
                             }
                         }
                     }
@@ -102,7 +108,7 @@ private struct RecordsView: View {
                 Section("Bills") {
                     ForEach(store.state.bills) { bill in
                         HStack {
-                            RecordRow(title: bill.name, subtitle: store.billSubtitle(bill), amount: store.money(bill.amount))
+                            RecordRow(title: bill.name, subtitle: store.billSubtitle(bill), amount: store.billAmountLabel(bill))
                             Spacer()
                             Button {
                                 store.togglePaidState(for: bill.id)
@@ -152,6 +158,99 @@ private struct RecordsView: View {
                 ExpenseFormView(categories: store.expenseCategories)
             }
         }
+    }
+}
+
+private struct ReviewInboxView: View {
+    @EnvironmentObject private var store: BudgetPalStore
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if store.pendingReviewItems.isEmpty {
+                    Text("No proposed records to review.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(store.pendingReviewItems) { item in
+                        NavigationLink {
+                            ReviewProposalView(item: item)
+                        } label: {
+                            RecordRow(
+                                title: store.reviewTitle(for: item),
+                                subtitle: store.reviewSubtitle(for: item),
+                                amount: store.reviewAmountLabel(for: item)
+                            )
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Review Inbox")
+        }
+    }
+}
+
+private struct ReviewProposalView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: BudgetPalStore
+    var item: ReviewQueueItem
+    @State private var spendingTreatment: BillSpendingTreatment
+
+    init(item: ReviewQueueItem) {
+        self.item = item
+        _spendingTreatment = State(initialValue: item.proposal.billSpendingTreatment ?? .countsAsBill)
+    }
+
+    var body: some View {
+        Form {
+            Section("Detected Record") {
+                StatRow(title: "Type", value: item.proposal.kind.rawValue.capitalized)
+                StatRow(title: "Name", value: store.reviewTitle(for: item))
+                StatRow(title: "Amount", value: store.reviewAmountLabel(for: item))
+                StatRow(
+                    title: item.proposal.kind == .bill ? "Due" : "Date",
+                    value: (item.proposal.dueDate ?? item.proposal.occurredAt).map(store.shortDate) ?? "Missing"
+                )
+            }
+
+            if item.proposal.kind == .bill && item.proposal.billAmountType == .variableEstimate {
+                Section("Spending") {
+                    Picker("Count this as", selection: $spendingTreatment) {
+                        Text("Use statement as bill").tag(BillSpendingTreatment.countsAsBill)
+                        Text("Purchases tracked separately").tag(BillSpendingTreatment.expensesTrackedSeparately)
+                    }
+                }
+            }
+
+            if !item.attentionFlags.isEmpty {
+                Section("Flags") {
+                    ForEach(item.attentionFlags, id: \.self) { flag in
+                        Text(flag.rawValue.capitalized)
+                    }
+                }
+            }
+
+            Section {
+                Button("Confirm") {
+                    store.confirmProposal(item.id, spendingTreatment: spendingTreatment)
+                    dismiss()
+                }
+                .disabled(!canConfirm)
+
+                Button("Reject", role: .destructive) {
+                    store.rejectProposal(item.id)
+                    dismiss()
+                }
+            }
+        }
+        .navigationTitle("Review")
+    }
+
+    private var canConfirm: Bool {
+        item.proposal.amount != nil &&
+            item.proposal.merchantOrPayee != nil &&
+            (item.proposal.dueDate != nil || item.proposal.occurredAt != nil) &&
+            item.proposal.kind != .payment &&
+            item.proposal.kind != .refund
     }
 }
 
@@ -227,6 +326,8 @@ private struct BillFormView: View {
     @EnvironmentObject private var store: BudgetPalStore
     @State private var name = ""
     @State private var amount = ""
+    @State private var amountType: BillAmountType = .fixed
+    @State private var spendingTreatment: BillSpendingTreatment = .countsAsBill
     @State private var dueDate = Date()
     @State private var isPaid = false
     @State private var repeatsMonthly = false
@@ -235,7 +336,17 @@ private struct BillFormView: View {
         NavigationStack {
             Form {
                 TextField("Name", text: $name)
-                TextField("Amount", text: $amount)
+                Picker("Amount Type", selection: $amountType) {
+                    Text("Fixed").tag(BillAmountType.fixed)
+                    Text("Monthly Variable").tag(BillAmountType.variableEstimate)
+                }
+                if amountType == .variableEstimate {
+                    Picker("Spending", selection: $spendingTreatment) {
+                        Text("Use statement as bill").tag(BillSpendingTreatment.countsAsBill)
+                        Text("Purchases tracked separately").tag(BillSpendingTreatment.expensesTrackedSeparately)
+                    }
+                }
+                TextField(amountType == .fixed ? "Amount" : "Estimated Amount", text: $amount)
                 DatePicker("Due Date", selection: $dueDate, displayedComponents: .date)
                 Toggle("Paid", isOn: $isPaid)
                 Toggle("Repeats monthly", isOn: $repeatsMonthly)
@@ -247,7 +358,15 @@ private struct BillFormView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        store.addBill(name: name, amountText: amount, dueDate: dueDate, isPaid: isPaid, repeatsMonthly: repeatsMonthly)
+                        store.addBill(
+                            name: name,
+                            amountText: amount,
+                            amountType: amountType,
+                            spendingTreatment: amountType == .fixed ? .countsAsBill : spendingTreatment,
+                            dueDate: dueDate,
+                            isPaid: isPaid,
+                            repeatsMonthly: repeatsMonthly
+                        )
                         dismiss()
                     }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || Decimal(string: amount) == nil)
