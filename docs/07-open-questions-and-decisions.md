@@ -92,6 +92,22 @@ Reason: The repository does not yet contain an iOS app target or third-party SDK
 
 Impact: Analytics and crash reporting must flow through privacy-reviewed `LaunchSignal` adapters. Support diagnostics must use privacy-safe labels and avoid raw support message text. iPhone 12 Pro is the primary launch QA device. Provider choices, SDK configuration, symbolication, App Store metadata, and actual QA remain open until the app target exists.
 
+### 2026-05-08 - Phase 6 recommends iCloud private database sync before a custom backend
+
+Decision: Phase 6 should use iCloud/CloudKit private database sync and encrypted device-local storage for basic budgeting backup and multi-device recovery. A custom BudgetPal backend is deferred and should not be required for basic budgeting.
+
+Reason: BudgetPal is local-first and privacy-first. The current trusted data model can sync user-created or user-confirmed structured records without giving BudgetPal a server-side copy of the user's financial state. A custom backend would add account, deletion, breach, operations, and privacy obligations before the product needs them.
+
+Impact: Trusted records such as income, bills, expenses, categories, budget periods, paid/unpaid state, and reminder preferences are syncable. Proposed records, parser candidates, AI-assisted proposals, raw Gmail content, raw AI payloads, OAuth tokens, Safe to Spend snapshots, and privacy-sensitive diagnostics remain local-only unless a later explicit product decision adds consented, minimized sync. Safe to Spend remains derived from trusted records only.
+
+### 2026-05-08 - Phase 6 restore prefers trusted records and reviewable conflicts
+
+Decision: Backup restore should rebuild BudgetPal from synced trusted records and local secure settings. When cloud and local trusted records conflict, the app should keep the user's local data usable offline, apply deterministic field-level or latest-confirmed merges where safe, and surface unresolved duplicates for review instead of silently overwriting financial state.
+
+Reason: Local-first budgeting must keep working offline and should not allow remote sync events, parser output, or AI proposals to silently change the trusted accounting view.
+
+Impact: Phase 6 needs sync metadata, tombstones, recovery statuses, deletion/export flows, and tests for trusted-record sync policy, local-only proposal policy, conflict handling, migration from local-only data, offline queueing, and restore boundaries.
+
 ## Open Questions
 
 - Which local persistence framework should Phase 1 use?
@@ -108,11 +124,6 @@ Impact: Analytics and crash reporting must flow through privacy-reviewed `Launch
   - Needed by: SwiftUI APIs, persistence choice, notification behavior, and App Store planning.
   - Options: latest major iOS only, current plus previous major, or broader compatibility.
   - Resolve when: app scaffold and dependency choices are made.
-
-- Should Phase 1 include cloud backup?
-  - Needed by: persistence and privacy architecture.
-  - Options: no cloud backup, iCloud-only backup, or custom account-backed sync.
-  - Resolve when: MVP reliability and privacy expectations are weighed.
 
 - What exact formula should Safe to Spend use for unpaid bills due after the current budget period?
   - Needed by: domain model and tests.
@@ -135,12 +146,13 @@ Impact: Analytics and crash reporting must flow through privacy-reviewed `Launch
 - User-confirmed structured records are the trusted financial state.
 - Markdown under `docs/` is durable AI context.
 - The first Gmail scope set is `profile`, `email`, and `https://www.googleapis.com/auth/gmail.readonly`, subject to OAuth implementation and privacy review before launch.
+- Basic budgeting backup should use iCloud/CloudKit private database sync first, with no custom backend dependency.
 
 ## Integration Decisions To Revisit Later
 
 - Gmail OAuth scopes after live OAuth implementation and privacy review.
 - Outlook provider abstraction after Gmail ingestion stabilizes.
-- Backend need after Phase 1 and before provider sync or AI parsing.
+- Backend need after iCloud backup/sync proves insufficient for explicitly documented non-basic-budgeting features.
 - Analytics provider before beta.
 - Crash reporting provider before beta.
 - AI model/provider and redaction approach before Phase 3.
@@ -148,7 +160,8 @@ Impact: Analytics and crash reporting must flow through privacy-reviewed `Launch
 - Analytics provider and SDK configuration before external beta.
 - Crash reporting provider, symbol upload process, and SDK configuration before external beta.
 - Support contact, support destination, and in-app support entry point before external beta.
+- Cross-device review queue sync after Gmail privacy handling, retention, and explicit consent are implemented.
 
 ## Moved Or Removed Checklist Items
 
-No checklist items have been moved or removed yet.
+- Moved 2026-05-08: "Should Phase 1 include cloud backup?" was resolved by the Phase 6 iCloud-first decision above. Cloud backup is no longer a Phase 1 requirement and should be tracked in `docs/08-phase-6-cloud-sync-and-backup.md`.

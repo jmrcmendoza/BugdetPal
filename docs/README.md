@@ -4,7 +4,7 @@ BudgetPal is an iOS-first budgeting app for tracking income, bills, expenses, pa
 
 ## Current Phase
 
-Current Phase: Phase 4 - Beta And Launch
+Current Phase: Phase 6 - Cloud Sync And Backup
 
 Source of truth rule: this section is the only place that should name the active phase. Phase documents may describe their own status, but future AI agents should update this pointer when the active implementation phase changes.
 
@@ -18,6 +18,7 @@ Source of truth rule: this section is the only place that should name the active
 - [05-technical-architecture.md](05-technical-architecture.md): SwiftUI-first iOS architecture, privacy-first hybrid data flow, persistence, backend responsibilities, Gmail OAuth, AI boundary, and platform constraints.
 - [06-ai-working-context.md](06-ai-working-context.md): Operating rules for future AI agents, update discipline, dead-code handling, and before-final-answer checklist.
 - [07-open-questions-and-decisions.md](07-open-questions-and-decisions.md): Decision log, open questions, resolved assumptions, and integration decisions to revisit.
+- [08-phase-6-cloud-sync-and-backup.md](08-phase-6-cloud-sync-and-backup.md): iCloud-first trusted-record sync, backup/restore, conflict handling, deletion/export, encryption, migration, offline behavior, status UI, and privacy documentation.
 
 ## How AI Agents Should Update Checklists
 

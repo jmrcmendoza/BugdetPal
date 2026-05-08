@@ -23,6 +23,7 @@ BudgetPal is a native iOS budgeting app with a SwiftUI-first interface, local-fi
 - Presentation: SwiftUI screens, navigation, form state, dashboard components, and review queue UI.
 - Domain: income, bill, expense, category, budget period, paid/unpaid state, recurrence, and Safe to Spend calculation.
 - Persistence: local storage for trusted records, app settings, and review/proposal state when needed.
+- Cloud sync and backup: iCloud/CloudKit private database sync for trusted records only, with local-first operation and no custom backend dependency for basic budgeting.
 - Integration: Gmail OAuth, provider sync jobs, email metadata retrieval, parser pipeline, and future Outlook support.
 - AI boundary: optional extraction assistance that returns proposed fields, never trusted financial state.
 - Support services: analytics, crash reporting, support flow, and privacy/deletion flows when introduced.
@@ -64,6 +65,15 @@ AI-assisted extraction:
 
 Activation prerequisite: AI-assisted extraction depends on the core proposed-record and review foundation. As of 2026-05-08, that core foundation exists in `EmailIngestionModels.swift` and `EmailParsingAndReview.swift`: deterministic parser output, confidence reasons, duplicate-aware review queueing, low-confidence and missing-field flags, review actions, and messy-email fixtures. Live Gmail OAuth, discovery, persistence, and review UI remain separate Phase 2 product work.
 
+Cloud sync and backup:
+
+1. User-created or user-confirmed structured records are written locally first.
+2. Sync metadata marks trusted record changes, device identity, modification time, and tombstones.
+3. iCloud/CloudKit private database sync uploads trusted income, bills, expenses, categories, budget periods, paid/unpaid state changes, and reminder preferences after user consent.
+4. Other devices restore from trusted records and rebuild derived values such as Safe to Spend locally.
+5. Local-only proposal, parser, AI, Gmail token, raw email, raw AI payload, and diagnostic data remain out of cloud sync unless a later documented decision adds explicit consent, minimization, retention, and tests.
+6. Conflicts preserve local usability, merge trusted fields where deterministic, and surface ambiguous duplicates for review instead of silently replacing financial state.
+
 ## Local Persistence
 
 Phase 1 should use local persistence for:
@@ -85,6 +95,33 @@ Persistence should support:
 
 The specific iOS persistence framework should be decided during implementation and recorded in [07-open-questions-and-decisions.md](07-open-questions-and-decisions.md).
 
+## Cloud Sync And Backup
+
+Phase 6 uses an iCloud-first approach for basic budgeting. The recommended backend decision is CloudKit private database sync rather than a custom BudgetPal backend. This keeps BudgetPal local-first, avoids introducing an account system for basic budgeting, and limits cloud storage to the user's private iCloud container.
+
+Current Phase 6 core contracts live in `Sources/BudgetPalCore/CloudSyncBackupModels.swift`:
+
+- `CloudSyncPolicy` maps each record kind to trust level, cloud inclusion, retention, conflict policy, export behavior, and deletion behavior.
+- Trusted syncable records are income, bills, expenses, categories, budget periods, paid/unpaid state changes, and reminder preferences.
+- Proposed records, review queue state, source references, AI-assisted proposals, parser candidates, raw Gmail content, raw AI payloads, Gmail OAuth tokens, Safe to Spend snapshots, analytics events, crash breadcrumbs, and support diagnostics are not synced as financial truth.
+- `BackupRestorePlan` models migration from local-only data by uploading trusted records only after user consent.
+- `CloudSyncStatusSummary` models offline queued changes and recovery actions for future status UI.
+- `SyncEnvelope` and `LocalFirstConflictResolver` model local-first conflict handling and tombstone-aware latest trusted changes.
+- `UserDataDeletionPlan` and `UserDataExportManifest` define deletion/export boundaries for local data, iCloud private database data, Gmail token state, and privacy-reviewed diagnostics.
+
+Encryption and secure storage strategy:
+
+- Use iOS Data Protection for local persistence and Keychain for Gmail token material.
+- Use CloudKit private database transport/storage protections for synced trusted records.
+- Do not sync raw Gmail content, raw AI payloads, OAuth tokens, or transient parser inputs.
+- If a later backend or cross-device proposal sync is introduced, require a new decision covering explicit consent, field minimization, retention, deletion, export, and encryption before implementation.
+
+Offline behavior:
+
+- Budgeting, Safe to Spend, record creation/editing/deletion, and review work should remain usable offline.
+- Sync should queue trusted record mutations locally and reconcile when iCloud is available.
+- Safe to Spend must be recalculated locally from trusted records and never from pending cloud operations, parser candidates, AI proposals, or raw provider content.
+
 ## Backend Responsibilities
 
 Phase 1 should not require a backend.
@@ -98,6 +135,8 @@ Potential later backend responsibilities:
 - Minimal analytics and crash reporting configuration.
 
 Backend should not become the source of truth for unconfirmed email-derived financial state.
+
+For basic budgeting sync and backup, a custom backend is intentionally deferred. A backend should be introduced only for a documented feature that iCloud private database sync cannot support, and it must not become required for offline budgeting.
 
 ## Gmail OAuth
 
@@ -140,10 +179,13 @@ Local notifications created by BudgetPal can be scheduled for reminders, but the
 - Trusted: user-created records and user-confirmed structured records.
 - Untrusted: raw email content, parser candidates, AI candidates, inferred categories, and duplicate suggestions before review.
 - Derived: Safe to Spend, upcoming bills, summaries, and dashboard values calculated from trusted records.
+- Local-only secure: Gmail OAuth tokens and other credential material stored in Keychain, not exported as raw values and not synced as BudgetPal records.
 
 Phase 2 introduces `ProposedFinancialRecord` in `BudgetPalCore` as an explicitly untrusted record type. It may carry parsed amount, date, merchant/payee, category hint, payment state, source reference, and confidence, but it is not trusted financial state and must not feed Safe to Spend until a later review flow converts a user-confirmed proposal into a trusted `Income`, `Bill`, or `Expense`.
 
 Persistent email source references should store stable provider metadata and hashes instead of raw subjects or body content where practical. Transient parsing candidates may carry sender, subject, and snippet while a scan is running, but debug summaries and persisted source references should minimize sensitive content.
+
+Phase 6 records `EmailMessageSourceReference` and review queue state as local-only by default because they can reveal provider relationships and proposal history. Confirmed structured records may preserve only the user-approved financial fields needed for budgeting.
 
 ## Testing Strategy
 
@@ -153,3 +195,4 @@ Persistent email source references should store stable provider metadata and has
 - Review queue tests for confirm, edit, reject, merge, and duplicate behavior.
 - Privacy boundary tests where practical, including logging redaction and proposed-versus-confirmed record separation.
 - Launch readiness tests for privacy-safe analytics, crash reporting metadata, support diagnostics, TestFlight candidate gates, App Store privacy disclosure mapping, primary-device QA coverage, and post-launch monitoring contracts.
+- Cloud sync and backup tests for trusted-record sync policy, local-only proposal and raw-content policy, migration from local-only data, conflict handling, deletion/export boundaries, and offline/status contracts.
