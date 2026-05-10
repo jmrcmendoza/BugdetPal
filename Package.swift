@@ -22,7 +22,8 @@ let package = Package(
         .target(name: "BudgetPalCore"),
         .executableTarget(
             name: "BudgetPalApp",
-            dependencies: ["BudgetPalCore"]
+            dependencies: ["BudgetPalCore"],
+            exclude: ["Info.plist"]
         ),
         .testTarget(
             name: "BudgetPalCoreTests",

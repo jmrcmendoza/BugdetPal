@@ -1,0 +1,12 @@
+{
+  "name": "budgetpal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:serverless": "node --test serverless/*.test.mjs",
+    "dev:parse-email": "node --env-file=.env serverless/local-parse-email-server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

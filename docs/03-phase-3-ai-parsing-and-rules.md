@@ -16,6 +16,16 @@ Phase 3 improves extraction quality for inconsistent emails, unusual merchants, 
 
 Deterministic parser rules should remain the accounting source of truth. AI can assist with extraction, propose labels, suggest missing fields, and recommend new patterns, but any durable behavior should be captured in tested rules or reviewable rule configuration.
 
+## Secret Handling
+
+OpenAI API keys must only be configured as deployment or local environment secrets for the serverless `/parse-email` endpoint. They must never be added to the iOS app bundle, Swift source, checked-in `.env` files, plist files, analytics payloads, support diagnostics, or CloudKit records. Local developers can copy `.env.example` to an ignored `.env` file and set `OPENAI_API_KEY` there when running the endpoint locally.
+
+Local endpoint commands:
+
+- Run contract tests with `npm run test:serverless`.
+- Run the local endpoint with `npm run dev:parse-email`; it listens at `http://localhost:8787/parse-email` and reads `.env` via Node's `--env-file` support.
+- In deployment, set `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, and `OPENAI_FALLBACK_MODEL` in the provider secret/environment settings, then configure the app's AI endpoint URL to the deployed `/parse-email` URL.
+
 ## Pattern Learning
 
 When a user confirms or edits an AI-assisted proposal, the app may learn a pattern for similar future emails. Learning must be explainable, reversible where practical, and protected by regression fixtures.
@@ -59,7 +69,7 @@ Phase 3 work should stay inside the `BudgetPalCore` parser/review boundary until
 - [ ] Add AI-assisted extraction path
   - Context: Messy emails may not fit deterministic parser rules.
   - Done when: Selected candidate emails can be sent through an AI extraction boundary that returns proposed fields for review with source metadata and confidence.
-  - Notes: Ready to implement against the core parser/review boundary. Do not assume live Gmail fetching, persistence, or review UI.
+  - Notes: Added a serverless `api/parse-email.mjs` endpoint scaffold that calls the OpenAI Responses API with strict structured output and returns the app's `AIEmailParsingResponse` JSON shape. App/provider wiring still needs to call this endpoint from review flows.
 
 - [x] Validate AI output against deterministic rules
   - Context: AI output must not bypass field validation, duplicate checks, or trusted-state rules.

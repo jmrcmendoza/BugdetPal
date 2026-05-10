@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* BudgetPalApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* BudgetPalApp.swift */; };
 		A10000000000000000000002 /* BudgetPalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* BudgetPalStore.swift */; };
+		A10000000000000000000016 /* BudgetPalConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* BudgetPalConfiguration.swift */; };
 		A10000000000000000000003 /* BudgetPalCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* BudgetPalCore.framework */; };
 		A10000000000000000000004 /* BudgetPalCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* BudgetPalCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A10000000000000000000005 /* AdvancedBudgetingInsights.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* AdvancedBudgetingInsights.swift */; };
@@ -58,6 +59,8 @@
 		A10000000000000000000020 /* BudgetPal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BudgetPal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000021 /* BudgetPalApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000022 /* BudgetPalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalStore.swift; sourceTree = "<group>"; };
+		A10000000000000000000038 /* BudgetPalConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalConfiguration.swift; sourceTree = "<group>"; };
+		A10000000000000000000039 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000023 /* AdvancedBudgetingInsights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedBudgetingInsights.swift; sourceTree = "<group>"; };
 		A10000000000000000000024 /* BudgetingCalculations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetingCalculations.swift; sourceTree = "<group>"; };
 		A10000000000000000000025 /* CloudSyncBackupModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncBackupModels.swift; sourceTree = "<group>"; };
@@ -97,7 +100,7 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		A10000000000000000000031 /* BudgetPal */ = {
+		A10000000000000000000031 = {
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000032 /* Sources */,
@@ -118,8 +121,10 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000021 /* BudgetPalApp.swift */,
+				A10000000000000000000038 /* BudgetPalConfiguration.swift */,
 				A10000000000000000000022 /* BudgetPalStore.swift */,
 				A10000000000000000000037 /* BudgetPalServices.swift */,
+				A10000000000000000000039 /* Info.plist */,
 			);
 			path = BudgetPalApp;
 			sourceTree = "<group>";
@@ -219,7 +224,7 @@
 				en,
 				Base,
 			);
-			mainGroup = A10000000000000000000031 /* BudgetPal */;
+			mainGroup = A10000000000000000000031;
 			productRefGroup = A10000000000000000000040 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -236,6 +241,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000001 /* BudgetPalApp.swift in Sources */,
+				A10000000000000000000016 /* BudgetPalConfiguration.swift in Sources */,
 				A10000000000000000000002 /* BudgetPalStore.swift in Sources */,
 				A10000000000000000000015 /* BudgetPalServices.swift in Sources */,
 			);
@@ -392,26 +398,26 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
+				DEVELOPMENT_TEAM = B78Q6DJ4J9;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = BudgetPal;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/BudgetPalApp/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jmrcmendoza.BudgetPal;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jmrcmendoza.dev.BudgetPal;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -422,26 +428,26 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
+				DEVELOPMENT_TEAM = B78Q6DJ4J9;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = BudgetPal;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/BudgetPalApp/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jmrcmendoza.BudgetPal;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jmrcmendoza.dev.BudgetPal;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 1;

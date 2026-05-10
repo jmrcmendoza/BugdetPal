@@ -390,6 +390,8 @@ private struct SettingsView: View {
 
                 Section("Gmail") {
                     StatRow(title: "Status", value: gmailStatus)
+                    StatRow(title: "Client", value: "Configured")
+                    StatRow(title: "Bundle", value: BudgetPalConfiguration.bundleIdentifier)
                     Button("Configure Gmail OAuth") {
                         store.markGmailNeedsConfiguration()
                     }
