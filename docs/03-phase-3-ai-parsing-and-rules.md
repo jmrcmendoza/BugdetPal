@@ -4,8 +4,8 @@ AI-assisted extraction for messy finance emails. Deterministic parser rules rema
 
 ## Phase Status
 
-Status: AI boundary contracts implemented; live endpoint pending
-Last Updated: 2026-05-09
+Status: AI boundary contracts implemented; Vercel deployment config added; live deployment pending
+Last Updated: 2026-05-12
 Owner: AI/User
 
 ## Scope
@@ -20,11 +20,13 @@ Deterministic parser rules should remain the accounting source of truth. AI can 
 
 OpenAI API keys must only be configured as deployment or local environment secrets for the serverless `/parse-email` endpoint. They must never be added to the iOS app bundle, Swift source, checked-in `.env` files, plist files, analytics payloads, support diagnostics, or CloudKit records. Local developers can copy `.env.example` to an ignored `.env` file and set `OPENAI_API_KEY` there when running the endpoint locally.
 
-Local endpoint commands:
+Endpoint configuration:
 
 - Run contract tests with `npm run test:serverless`.
 - Run the local endpoint with `npm run dev:parse-email`; it listens at `http://localhost:8787/parse-email` and reads `.env` via Node's `--env-file` support.
-- In deployment, set `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, and `OPENAI_FALLBACK_MODEL` in the provider secret/environment settings, then configure the app's AI endpoint URL to the deployed `/parse-email` URL.
+- Debug app builds default to `http://127.0.0.1:8787/parse-email`.
+- Release app builds default to the Vercel endpoint `https://budgetpal.vercel.app/api/parse-email`, unless overridden by the `BudgetPalAIParsingEndpointURL` Info.plist value.
+- In Vercel, set `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, and `OPENAI_FALLBACK_MODEL` in project environment settings before enabling production AI parsing.
 
 ## Pattern Learning
 

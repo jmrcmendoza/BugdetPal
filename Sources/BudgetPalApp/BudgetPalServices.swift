@@ -159,7 +159,7 @@ struct GmailAPIClient: GmailClient {
         var payload: MessagePart?
     }
 
-    private struct MessagePart: Decodable {
+    struct MessagePart: Decodable {
         var mimeType: String?
         var filename: String?
         var headers: [Header]?
@@ -167,12 +167,12 @@ struct GmailAPIClient: GmailClient {
         var parts: [MessagePart]?
     }
 
-    private struct Header: Decodable {
+    struct Header: Decodable {
         var name: String
         var value: String
     }
 
-    private struct MessageBody: Decodable {
+    struct MessageBody: Decodable {
         var data: String?
     }
 
@@ -245,8 +245,9 @@ struct GmailAPIClient: GmailClient {
         let receivedAt = response.internalDate
             .flatMap(Double.init)
             .map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()
-        let body = decodedBody(from: payload)
-        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let body = GmailMessageBodyDecoder.decodedBody(from: payload)
+        let contentText = body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? response.snippet ?? "" : body
+        guard !contentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
 
@@ -267,21 +268,7 @@ struct GmailAPIClient: GmailClient {
             snippet: response.snippet,
             discoveryReasons: ["gmail-sync"]
         )
-        return GmailMessageEnvelope(candidate: candidate, content: try EmailMessageContent(bodyText: body))
-    }
-
-    private func decodedBody(from part: MessagePart) -> String {
-        var chunks: [String] = []
-        if part.mimeType == "text/plain", let data = part.body?.data, let decoded = Self.decodeBase64URL(data) {
-            chunks.append(decoded)
-        }
-        for child in part.parts ?? [] {
-            let childBody = decodedBody(from: child)
-            if !childBody.isEmpty {
-                chunks.append(childBody)
-            }
-        }
-        return chunks.joined(separator: "\n")
+        return GmailMessageEnvelope(candidate: candidate, content: try EmailMessageContent(bodyText: contentText))
     }
 
     private func header(_ name: String, in headers: [Header]) -> String? {
@@ -298,6 +285,56 @@ struct GmailAPIClient: GmailClient {
     private func hash(_ value: String) -> String? {
         guard !value.isEmpty else { return nil }
         return SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+}
+
+enum GmailMessageBodyDecoder {
+    static func decodedBody(from part: GmailAPIClient.MessagePart) -> String {
+        var chunks: [String] = []
+        if let mimeType = part.mimeType?.lowercased(),
+           let data = part.body?.data,
+           let decoded = decodeBase64URL(data) {
+            if mimeType == "text/plain" {
+                chunks.append(decoded)
+            } else if mimeType == "text/html" {
+                chunks.append(stripHTML(decoded))
+            }
+        }
+        for child in part.parts ?? [] {
+            let childBody = decodedBody(from: child)
+            if !childBody.isEmpty {
+                chunks.append(childBody)
+            }
+        }
+        return chunks.joined(separator: "\n")
+    }
+
+    private static func stripHTML(_ value: String) -> String {
+        let withoutScripts = value.replacingOccurrences(
+            of: #"(?is)<(script|style)\b[^>]*>.*?</\1>"#,
+            with: " ",
+            options: .regularExpression
+        )
+        let withLineBreaks = withoutScripts.replacingOccurrences(
+            of: #"(?i)<\s*(br|/p|/div|/tr|/li)\b[^>]*>"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        let withoutTags = withLineBreaks.replacingOccurrences(
+            of: #"<[^>]+>"#,
+            with: " ",
+            options: .regularExpression
+        )
+        return withoutTags
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: #"[\t ]+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\n\s*\n+"#, with: "\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func decodeBase64URL(_ value: String) -> String? {
@@ -517,7 +554,22 @@ struct KeywordFinanceEmailDiscoveryService: EmailDiscoveryService {
             "refund",
             "payroll",
             "deposit",
-            "subscription"
+            "subscription",
+            "purchase",
+            "purchased",
+            "order",
+            "charged",
+            "paid",
+            "total",
+            "delivery",
+            "delivered",
+            "transaction",
+            "checkout",
+            "foodpanda",
+            "pandamart",
+            "grab",
+            "lazada",
+            "shopee"
         ]
         let matches = keywords.filter { text.contains($0) }
         return matches.isEmpty ? .ignored(reasons: ["no_finance_keyword"]) : .included(reasons: matches)
@@ -527,23 +579,91 @@ struct KeywordFinanceEmailDiscoveryService: EmailDiscoveryService {
 struct DeterministicEmailSyncPipeline: EmailSyncService {
     var gmailClient: GmailClient
     var discoveryService: EmailDiscoveryService
+    var parserPatterns: [ParserPattern] = []
+    var aiParsingSettings = AIEmailParsingSettings()
+    var aiParsingClient: AIEmailParsingClient = HTTPAIEmailParsingClient(endpointURL: nil)
 
     func scan(boundary: EmailSyncBoundary) async throws -> [ProposedFinancialRecord] {
+        try await scanWithReport(boundary: boundary).proposals
+    }
+
+    func scanWithReport(boundary: EmailSyncBoundary) async throws -> EmailSyncScanReport {
         let envelopes = try await gmailClient.fetchMessages(boundary: boundary)
         var proposals: [ProposedFinancialRecord] = []
+        var includedCandidates = 0
+        var ignoredCandidates = 0
+        var skippedMissingAmount = 0
         for envelope in envelopes {
             switch discoveryService.classify(envelope.candidate) {
             case .included:
-                proposals.append(try DeterministicEmailParser.parse(
+                includedCandidates += 1
+                if let patternProposal = try ParserPatternEngine.apply(
+                    patterns: parserPatterns,
                     candidate: envelope.candidate,
                     content: envelope.content
-                ))
+                ), isReviewable(patternProposal) {
+                    proposals.append(patternProposal)
+                } else {
+                    let deterministic = try DeterministicEmailParser.parse(
+                        candidate: envelope.candidate,
+                        content: envelope.content
+                    )
+                    if shouldUseAI(for: deterministic),
+                       let aiProposal = try await aiProposal(for: envelope, deterministic: deterministic) {
+                        proposals.append(aiProposal)
+                    } else if isReviewable(deterministic) {
+                        proposals.append(deterministic)
+                    } else {
+                        skippedMissingAmount += 1
+                    }
+                }
             case .ignored:
+                ignoredCandidates += 1
                 continue
             }
         }
-        return proposals
+        return EmailSyncScanReport(
+            fetchedMessages: envelopes.count,
+            includedCandidates: includedCandidates,
+            ignoredCandidates: ignoredCandidates,
+            skippedMissingAmount: skippedMissingAmount,
+            proposedRecords: proposals.count,
+            proposals: proposals
+        )
     }
+
+    private func shouldUseAI(for proposal: ProposedFinancialRecord) -> Bool {
+        aiParsingSettings.isEnabled && (proposal.amount == nil || proposal.confidence.score < 0.7)
+    }
+
+    private func isReviewable(_ proposal: ProposedFinancialRecord) -> Bool {
+        proposal.amount != nil
+    }
+
+    private func aiProposal(
+        for envelope: GmailMessageEnvelope,
+        deterministic: ProposedFinancialRecord
+    ) async throws -> ProposedFinancialRecord? {
+        let response = try await aiParsingClient.parse(AIEmailParsingRequest(
+            source: envelope.candidate.source,
+            senderDomain: envelope.candidate.source.senderDomain,
+            subjectExcerpt: envelope.candidate.subject,
+            snippetExcerpt: envelope.candidate.snippet,
+            bodyExcerpt: envelope.content.bodyText,
+            deterministicKindHint: deterministic.kind
+        ))
+        let proposal = try response.proposedRecord(source: envelope.candidate.source)
+        return isReviewable(proposal) ? proposal : nil
+    }
+}
+
+struct EmailSyncScanReport: Equatable {
+    var fetchedMessages: Int
+    var includedCandidates: Int
+    var ignoredCandidates: Int
+    var skippedMissingAmount: Int
+    var proposedRecords: Int
+    var proposals: [ProposedFinancialRecord]
 }
 
 struct HTTPAIEmailParsingClient: AIEmailParsingClient {
@@ -575,6 +695,48 @@ struct HTTPAIEmailParsingClient: AIEmailParsingClient {
 
 protocol ExchangeRateClient: Sendable {
     func fetchRate(from baseCurrencyCode: String, to quoteCurrencyCode: String) async throws -> ExchangeRate
+}
+
+protocol SharedPatternService: Sendable {
+    func fetchApprovedPatterns(provider: EmailProviderKind, countryCode: String) async throws -> [ParserPattern]
+    func submitPatternContribution(_ submission: SanitizedPatternSubmission) async throws
+}
+
+struct HTTPSharedPatternService: SharedPatternService {
+    var baseURL: URL?
+    var session: URLSession = .shared
+
+    func fetchApprovedPatterns(provider: EmailProviderKind, countryCode: String) async throws -> [ParserPattern] {
+        guard let baseURL else { return [] }
+        var components = URLComponents(url: baseURL.appendingPathComponent("patterns"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "provider", value: provider.rawValue),
+            URLQueryItem(name: "country", value: countryCode)
+        ]
+        let (data, response) = try await session.data(from: components.url!)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else {
+            throw BudgetPalServiceError.invalidHTTPResponse
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode([ParserPattern].self, from: data)
+    }
+
+    func submitPatternContribution(_ submission: SanitizedPatternSubmission) async throws {
+        guard let baseURL else { return }
+        var request = URLRequest(url: baseURL.appendingPathComponent("patterns").appendingPathComponent("submissions"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        request.httpBody = try encoder.encode(submission)
+        let (_, response) = try await session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else {
+            throw BudgetPalServiceError.invalidHTTPResponse
+        }
+    }
 }
 
 struct FrankfurterExchangeRateClient: ExchangeRateClient {

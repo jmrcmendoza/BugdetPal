@@ -22,6 +22,8 @@ struct BudgetPalLocalState: Codable, Equatable {
     var firebaseSignals: FirebaseLaunchSignalSink
     var localAccount: LocalAccountState
     var exchangeRateCache: ExchangeRateCache
+    var approvedPatternCache: [ParserPattern]
+    var pendingPatternContributionPrompts: [SanitizedPatternSubmission]
 
     static func empty(calendar: Calendar = Calendar(identifier: .gregorian)) -> BudgetPalLocalState {
         let now = Date()
@@ -53,7 +55,9 @@ struct BudgetPalLocalState: Codable, Equatable {
             cloudSyncStatus: CloudSyncStatusSummary(state: .notConfigured),
             firebaseSignals: FirebaseLaunchSignalSink(),
             localAccount: LocalAccountState(),
-            exchangeRateCache: ExchangeRateCache()
+            exchangeRateCache: ExchangeRateCache(),
+            approvedPatternCache: [],
+            pendingPatternContributionPrompts: []
         )
     }
 
@@ -76,6 +80,8 @@ struct BudgetPalLocalState: Codable, Equatable {
         case firebaseSignals
         case localAccount
         case exchangeRateCache
+        case approvedPatternCache
+        case pendingPatternContributionPrompts
     }
 
     init(
@@ -96,7 +102,9 @@ struct BudgetPalLocalState: Codable, Equatable {
         cloudSyncStatus: CloudSyncStatusSummary,
         firebaseSignals: FirebaseLaunchSignalSink,
         localAccount: LocalAccountState = LocalAccountState(),
-        exchangeRateCache: ExchangeRateCache = ExchangeRateCache()
+        exchangeRateCache: ExchangeRateCache = ExchangeRateCache(),
+        approvedPatternCache: [ParserPattern] = [],
+        pendingPatternContributionPrompts: [SanitizedPatternSubmission] = []
     ) {
         self.categories = categories
         self.budgetPeriod = budgetPeriod
@@ -116,6 +124,8 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.firebaseSignals = firebaseSignals
         self.localAccount = localAccount
         self.exchangeRateCache = exchangeRateCache
+        self.approvedPatternCache = approvedPatternCache
+        self.pendingPatternContributionPrompts = pendingPatternContributionPrompts
     }
 
     init(from decoder: Decoder) throws {
@@ -141,6 +151,11 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.firebaseSignals = try container.decodeIfPresent(FirebaseLaunchSignalSink.self, forKey: .firebaseSignals) ?? FirebaseLaunchSignalSink()
         self.localAccount = try container.decodeIfPresent(LocalAccountState.self, forKey: .localAccount) ?? LocalAccountState()
         self.exchangeRateCache = try container.decodeIfPresent(ExchangeRateCache.self, forKey: .exchangeRateCache) ?? ExchangeRateCache()
+        self.approvedPatternCache = try container.decodeIfPresent([ParserPattern].self, forKey: .approvedPatternCache) ?? []
+        self.pendingPatternContributionPrompts = try container.decodeIfPresent(
+            [SanitizedPatternSubmission].self,
+            forKey: .pendingPatternContributionPrompts
+        ) ?? []
     }
 
     private static func fallbackPeriod(now: Date) -> BudgetPeriod {
@@ -195,6 +210,8 @@ struct UserNotificationBillReminderScheduler: BillReminderScheduling {
 final class BudgetPalStore: ObservableObject {
     @Published private(set) var state: BudgetPalLocalState
     @Published private(set) var lastError: String?
+    @Published private(set) var isGmailSyncing = false
+    @Published private(set) var lastGmailSyncStatus: String?
 
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
@@ -205,6 +222,8 @@ final class BudgetPalStore: ObservableObject {
     private let exchangeRateClient: any ExchangeRateClient
     private let gmailOAuthManager: any GmailOAuthManaging
     private let gmailClient: any GmailClient
+    private let sharedPatternService: any SharedPatternService
+    private let aiParsingClient: any AIEmailParsingClient
     private let sessionDuration: TimeInterval
 
     init(
@@ -215,6 +234,8 @@ final class BudgetPalStore: ObservableObject {
         exchangeRateClient: any ExchangeRateClient = FrankfurterExchangeRateClient(),
         gmailOAuthManager: any GmailOAuthManaging = NativeGmailOAuthManager(),
         gmailClient: any GmailClient = GmailAPIClient(),
+        sharedPatternService: any SharedPatternService = HTTPSharedPatternService(baseURL: nil),
+        aiParsingClient: any AIEmailParsingClient = HTTPAIEmailParsingClient(endpointURL: BudgetPalConfiguration.aiParsingEndpointURL),
         sessionDuration: TimeInterval = 30 * 24 * 60 * 60
     ) {
         self.explicitStorageURL = storageURL
@@ -224,6 +245,8 @@ final class BudgetPalStore: ObservableObject {
         self.exchangeRateClient = exchangeRateClient
         self.gmailOAuthManager = gmailOAuthManager
         self.gmailClient = gmailClient
+        self.sharedPatternService = sharedPatternService
+        self.aiParsingClient = aiParsingClient
         self.sessionDuration = sessionDuration
         self.state = BudgetPalLocalState.empty()
         encoder = JSONEncoder()
@@ -262,16 +285,24 @@ final class BudgetPalStore: ObservableObject {
         state.localAccount.homeCurrencyCode
     }
 
+    var configuredAIParsingEndpointURL: URL? {
+        (aiParsingClient as? HTTPAIEmailParsingClient)?.endpointURL
+    }
+
+    var temporaryGmailLastSyncCheckpoint: Date {
+        // Temporary testing checkpoint: keep Gmail scans anchored at May 1, 2026.
+        ISO8601DateFormatter().date(from: "2026-05-01T00:00:00Z")!
+    }
+
     var temporaryGmailSyncBoundary: EmailSyncBoundary {
         // TODO: Temporary early-testing cap. Replace with last-successful-sync tracking.
-        let startDate = ISO8601DateFormatter().date(from: "2026-05-01T00:00:00Z")!
         return try! EmailSyncBoundary(
-            startDate: startDate,
+            startDate: temporaryGmailLastSyncCheckpoint,
             endDate: Date(),
-            includedLabelIDs: ["INBOX"],
+            includedLabelIDs: [],
             excludedLabelIDs: ["TRASH", "SPAM"],
-            providerQuery: "after:2026/5/1",
-            maxMessages: 100
+            providerQuery: "after:2026/4/30",
+            maxMessages: 500
         )
     }
 
@@ -582,6 +613,11 @@ final class BudgetPalStore: ObservableObject {
                 )
             )
             save(trusted)
+            if let proposal = state.reviewQueue.items.first(where: { $0.id == proposalID })?.proposal,
+               let submission = try? ParserPatternEngine.contributionCandidate(from: proposal) {
+                state.pendingPatternContributionPrompts.removeAll { $0.pattern.match.senderDomain == submission.pattern.match.senderDomain }
+                state.pendingPatternContributionPrompts.append(submission)
+            }
             save()
         } catch {
             lastError = "Could not confirm proposal."
@@ -645,32 +681,97 @@ final class BudgetPalStore: ObservableObject {
     func syncGmailNow() async {
         guard state.preferences.gmailSyncEnabled else {
             lastError = "Enable Gmail sync before scanning."
+            lastGmailSyncStatus = nil
             return
         }
         guard case .connected = state.gmailConnectionState else {
             lastError = "Connect Gmail before scanning."
+            lastGmailSyncStatus = nil
             return
         }
+        guard !isGmailSyncing else { return }
 
+        isGmailSyncing = true
+        lastError = nil
+        lastGmailSyncStatus = "Checking Gmail..."
+        defer { isGmailSyncing = false }
         do {
+            await syncSharedPatterns()
             let pipeline = DeterministicEmailSyncPipeline(
                 gmailClient: gmailClient,
-                discoveryService: KeywordFinanceEmailDiscoveryService()
+                discoveryService: KeywordFinanceEmailDiscoveryService(),
+                parserPatterns: state.approvedPatternCache,
+                aiParsingSettings: state.aiParsingSettings,
+                aiParsingClient: aiParsingClient
             )
-            let proposals = try await pipeline.scan(boundary: temporaryGmailSyncBoundary)
+            let report = try await pipeline.scanWithReport(boundary: temporaryGmailSyncBoundary)
+            let proposals = report.proposals
             for proposal in proposals {
                 _ = try state.reviewQueue.enqueue(proposal)
             }
             if proposals.isEmpty {
-                lastError = "No finance emails found."
+                if report.fetchedMessages == 0 {
+                    lastGmailSyncStatus = "Gmail returned 0 messages since May 1."
+                } else if report.includedCandidates == 0 {
+                    lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; none matched finance keywords."
+                } else if report.skippedMissingAmount > 0 {
+                    lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; \(report.includedCandidates) looked financial, but \(report.skippedMissingAmount) had no amount."
+                } else {
+                    lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; no new proposals."
+                }
             } else {
+                lastGmailSyncStatus = "Found \(proposals.count) proposed record\(proposals.count == 1 ? "" : "s") from \(report.fetchedMessages) Gmail message\(report.fetchedMessages == 1 ? "" : "s")."
                 lastError = nil
             }
             save()
+        } catch OAuthConnectionFailure.expiredToken {
+            state.gmailConnectionState = .failed(.expiredToken)
+            lastGmailSyncStatus = nil
+            lastError = "Gmail token expired. Reconnect Gmail in Settings."
+            save()
+        } catch BudgetPalServiceError.gmailNotConnected {
+            state.gmailConnectionState = .disconnected
+            lastGmailSyncStatus = nil
+            lastError = "Gmail token is missing. Reconnect Gmail in Settings."
+            save()
         } catch {
+            lastGmailSyncStatus = nil
             lastError = "Could not sync Gmail."
             save()
         }
+    }
+
+    func syncSharedPatterns(countryCode: String = "PH") async {
+        do {
+            state.approvedPatternCache = try await sharedPatternService.fetchApprovedPatterns(
+                provider: .gmail,
+                countryCode: countryCode
+            )
+            save()
+        } catch {
+            lastError = "Could not sync shared parser patterns."
+        }
+    }
+
+    func submitPatternContribution(_ submissionID: UUID) async {
+        guard let submission = state.pendingPatternContributionPrompts.first(where: { $0.id == submissionID }) else {
+            lastError = nil
+            return
+        }
+        do {
+            try await sharedPatternService.submitPatternContribution(submission)
+            state.pendingPatternContributionPrompts.removeAll { $0.id == submissionID }
+            lastError = nil
+            save()
+        } catch {
+            lastError = "Could not submit parser pattern contribution."
+        }
+    }
+
+    func dismissPatternContribution(_ submissionID: UUID) {
+        state.pendingPatternContributionPrompts.removeAll { $0.id == submissionID }
+        lastError = nil
+        save()
     }
 
     func deleteIncome(at offsets: IndexSet) {
@@ -721,6 +822,7 @@ final class BudgetPalStore: ObservableObject {
     func setOpenAIAutomationsEnabled(_ enabled: Bool) {
         state.aiParsingSettings.isEnabled = enabled
         state.aiParsingSettings.userConsentedAt = enabled ? Date() : nil
+        state.aiParsingSettings.endpointURL = enabled ? BudgetPalConfiguration.aiParsingEndpointURL : nil
         do {
             state.preferences = try BudgetPreferences(
                 cadence: state.preferences.cadence,

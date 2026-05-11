@@ -446,14 +446,63 @@ private struct ReviewInboxView: View {
         NavigationStack {
             List {
                 Section {
-                    Button("Sync Gmail now") {
+                    Button {
                         Task {
                             await store.syncGmailNow()
                         }
+                    } label: {
+                        if store.isGmailSyncing {
+                            Label("Syncing Gmail...", systemImage: "arrow.triangle.2.circlepath")
+                        } else {
+                            Label("Sync Gmail now", systemImage: "envelope.badge")
+                        }
                     }
-                    .disabled(!store.state.preferences.gmailSyncEnabled)
+                    .disabled(!store.state.preferences.gmailSyncEnabled || store.isGmailSyncing)
                     Button("Run sample local scan") {
                         store.enqueueSampleScan()
+                    }
+                }
+
+                if store.isGmailSyncing || store.lastGmailSyncStatus != nil || store.lastError != nil {
+                    Section("Sync Status") {
+                        if store.isGmailSyncing {
+                            HStack {
+                                ProgressView()
+                                Text(store.lastGmailSyncStatus ?? "Checking Gmail...")
+                            }
+                        } else if let status = store.lastGmailSyncStatus {
+                            Text(status)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let lastError = store.lastError {
+                            Text(lastError)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+
+                if !store.state.pendingPatternContributionPrompts.isEmpty {
+                    Section("Improve Parsing") {
+                        ForEach(store.state.pendingPatternContributionPrompts) { submission in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Share anonymous rule for \(submission.pattern.match.senderDomain)?")
+                                Text("BudgetPal will send only sanitized labels and sender domain, not email text or amounts.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                HStack {
+                                    Button("Share") {
+                                        Task {
+                                            await store.submitPatternContribution(submission.id)
+                                        }
+                                    }
+                                    .buttonStyle(.borderless)
+                                    Button("Dismiss") {
+                                        store.dismissPatternContribution(submission.id)
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                            }
+                        }
                     }
                 }
 

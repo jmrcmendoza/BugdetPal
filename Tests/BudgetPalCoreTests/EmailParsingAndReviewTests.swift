@@ -54,6 +54,127 @@ final class EmailParsingAndReviewTests: XCTestCase {
         XCTAssertEqual(queue.items.map(\.proposal.reviewState), [.pending, .pending])
     }
 
+    func testDeterministicParserExtractsPesoAmountAndCleansSenderDisplayName() throws {
+        let receivedAt = try date("2026-05-10T00:00:00Z")
+        let candidate = FinanceEmailCandidate(
+            source: try source(messageID: "foodpanda", internalDate: receivedAt),
+            sender: "foodpanda <contact@foodpanda.ph>",
+            subject: "Your foodpanda receipt",
+            receivedAt: receivedAt,
+            snippet: "Order total ₱249.00"
+        )
+
+        let proposal = try DeterministicEmailParser.parse(
+            candidate: candidate,
+            content: try EmailMessageContent(bodyText: "Order total: ₱249.00\nDate: 2026-05-10"),
+            now: receivedAt
+        )
+
+        XCTAssertEqual(proposal.amount?.amount, Decimal(249))
+        XCTAssertEqual(proposal.amount?.currencyCode, "PHP")
+        XCTAssertEqual(proposal.merchantOrPayee, "foodpanda")
+    }
+
+    func testReceiptParsingUsesTotalAmountInsteadOfItemPrices() throws {
+        let receivedAt = try date("2026-05-10T00:00:00Z")
+        let candidate = FinanceEmailCandidate(
+            source: try source(messageID: "multi-item-receipt", internalDate: receivedAt),
+            sender: "foodpanda <contact@foodpanda.ph>",
+            subject: "Your foodpanda bill and receipt",
+            receivedAt: receivedAt,
+            snippet: "Multiple items in your order"
+        )
+
+        let proposal = try DeterministicEmailParser.parse(
+            candidate: candidate,
+            content: try EmailMessageContent(bodyText: """
+            Burger PHP 149.00
+            Fries PHP 79.00
+            Delivery fee PHP 49.00
+            Order total PHP 277.00
+            Date: 2026-05-10
+            """),
+            now: receivedAt
+        )
+
+        XCTAssertEqual(proposal.kind, .expense)
+        XCTAssertEqual(proposal.amount?.amount, Decimal(277))
+        XCTAssertEqual(proposal.merchantOrPayee, "foodpanda")
+    }
+
+    func testCommonPurchaseEmailsUseFinalTotalAndCleanMerchantNames() throws {
+        let receivedAt = try date("2026-05-10T00:00:00Z")
+        let cases = [
+            CommonPurchaseEmailCase(
+                name: "pandamart-multi-item",
+                sender: "pandamart <contact@pandamart.ph>",
+                subject: "Your pandamart order receipt",
+                snippet: "Your order has been delivered",
+                body: """
+                Fresh Milk PHP 95.00
+                Eggs PHP 165.00
+                Delivery fee PHP 49.00
+                Service fee PHP 12.00
+                Grand total PHP 321.00
+                Date: 2026-05-09
+                """,
+                expectedPayee: "pandamart",
+                expectedAmount: Decimal(321)
+            ),
+            CommonPurchaseEmailCase(
+                name: "grab-receipt",
+                sender: "Grab <no-reply@grab.com>",
+                subject: "Your Grab receipt",
+                snippet: "Amount paid PHP 182.75",
+                body: """
+                GrabCar fare PHP 160.00
+                Platform fee PHP 12.75
+                Amount paid PHP 182.75
+                Purchase date: 2026-05-08
+                """,
+                expectedPayee: "Grab",
+                expectedAmount: Decimal(string: "182.75")!
+            ),
+            CommonPurchaseEmailCase(
+                name: "marketplace-order",
+                sender: "Shopee <noreply@shopee.ph>",
+                subject: "Your Shopee order is confirmed",
+                snippet: "Order total: ₱1,299.00",
+                body: """
+                Wireless mouse ₱799.00
+                Keyboard mat ₱350.00
+                Shipping ₱150.00
+                Order total: ₱1,299.00
+                Date: 2026-05-07
+                """,
+                expectedPayee: "Shopee",
+                expectedAmount: Decimal(1299)
+            )
+        ]
+
+        for testCase in cases {
+            let candidate = FinanceEmailCandidate(
+                source: try source(messageID: testCase.name, internalDate: receivedAt),
+                sender: testCase.sender,
+                subject: testCase.subject,
+                receivedAt: receivedAt,
+                snippet: testCase.snippet
+            )
+
+            let proposal = try DeterministicEmailParser.parse(
+                candidate: candidate,
+                content: try EmailMessageContent(bodyText: testCase.body),
+                now: receivedAt
+            )
+
+            XCTAssertEqual(proposal.kind, .expense, testCase.name)
+            XCTAssertEqual(proposal.amount?.amount, testCase.expectedAmount, testCase.name)
+            XCTAssertEqual(proposal.amount?.currencyCode, "PHP", testCase.name)
+            XCTAssertEqual(proposal.merchantOrPayee, testCase.expectedPayee, testCase.name)
+            XCTAssertFalse(proposal.confidence.reasons.contains("missing-amount"), testCase.name)
+        }
+    }
+
     func testConfirmingProposalCreatesTrustedRecordOnlyAfterReview() throws {
         let receivedAt = try date("2026-05-08T00:00:00Z")
         let category = try BudgetCategory(name: "Groceries", kind: .expense)
@@ -232,4 +353,14 @@ private struct MessyEmailFixture: Decodable {
     var expectedAmount: String?
     var expectedPayee: String
     var expectedDate: String
+}
+
+private struct CommonPurchaseEmailCase {
+    var name: String
+    var sender: String
+    var subject: String
+    var snippet: String
+    var body: String
+    var expectedPayee: String
+    var expectedAmount: Decimal
 }

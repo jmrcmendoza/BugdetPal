@@ -120,9 +120,14 @@ async function callResponsesAPI(model, payload) {
       store: false,
       instructions: [
         "Extract one proposed BudgetPal financial record from a minimized email payload.",
+        "Look carefully for an exact transaction, order, invoice, statement, refund, or payment amount before returning.",
+        "For receipts with multiple line items, use the grand total/order total/total paid/amount due, never an individual item price.",
+        "Food, grocery, marketplace, delivery, and shopping receipts are expenses, even when the email uses the word bill informally.",
+        "If no exact amount is present, set amount to null; the app will skip proposals without amounts.",
         "Return only fields supported by the schema.",
         "Use null when the email does not provide a value.",
         "Do not invent exact dates, payees, or amounts.",
+        "Clean merchantOrPayee to the business name only; remove email handles, angle-bracket contacts, and addresses.",
         "Prefer lower confidence when fields are inferred or ambiguous."
       ].join(" "),
       input: JSON.stringify({

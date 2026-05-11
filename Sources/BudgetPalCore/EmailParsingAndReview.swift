@@ -252,6 +252,9 @@ public enum DeterministicEmailParser {
         if containsAny(["paycheck", "payroll", "direct deposit", "salary deposited"], in: text) {
             return .income
         }
+        if containsAny(["receipt", "order total", "grand total", "total paid", "purchase date"], in: text) {
+            return .expense
+        }
         if containsAny(["bill due", "due date", "invoice", "statement balance"], in: text) {
             return .bill
         }
@@ -262,17 +265,24 @@ public enum DeterministicEmailParser {
     }
 
     private static func extractAmount(from text: String) -> Money? {
-        let pattern = #"(?:total|amount|charged|paid|payment|deposit|balance|refund)[^\$]{0,24}\$([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{2})?)|\$([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{2})?)"#
-        guard let match = firstMatch(pattern: pattern, in: text) else {
+        let amount = #"([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{2})?)"#
+        let prioritizedPatterns = [
+            #"(?i)(?:grand\s+total|order\s+total|total\s+(?:amount|paid|charged|due)|amount\s+due|\btotal\b)[^₱$0-9]{0,40}(?:PHP|USD|₱|\$)\s*\#(amount)"#,
+            #"(?i)(?:grand\s+total|order\s+total|total\s+(?:amount|paid|charged|due)|amount\s+due|\btotal\b)[^0-9]{0,40}\#(amount)\s*(?:PHP|USD)"#,
+            #"(?i)(?:charged|paid|payment|deposit|balance|refund|amount)[^₱$0-9]{0,40}(?:PHP|USD|₱|\$)\s*\#(amount)"#,
+            #"(?i)(?:PHP|USD|₱|\$)\s*\#(amount)"#
+        ]
+        guard let match = prioritizedPatterns.compactMap({ firstMatch(pattern: $0, in: text) }).first,
+              let rawValue = match.dropFirst().first(where: { !$0.isEmpty }) else {
             return nil
         }
 
-        let value = (match[1].isEmpty ? match[2] : match[1]).replacingOccurrences(of: ",", with: "")
+        let value = rawValue.replacingOccurrences(of: ",", with: "")
         guard let decimal = Decimal(string: value), decimal > 0 else {
             return nil
         }
 
-        return Money(amount: decimal)
+        return Money(amount: decimal, currencyCode: inferredCurrencyCode(from: match[0]))
     }
 
     private static func extractISODate(from text: String) -> Date? {
@@ -373,11 +383,29 @@ public enum DeterministicEmailParser {
     }
 
     private static func cleanPayee(_ value: String) -> String? {
-        let cleaned = value
+        let withoutAddress = value.split(separator: "<", maxSplits: 1).first.map(String.init) ?? value
+        let withoutParenthetical = withoutAddress.replacingOccurrences(
+            of: #"\([^)]*\)"#,
+            with: "",
+            options: .regularExpression
+        )
+        let cleaned = withoutParenthetical
             .replacingOccurrences(of: "_", with: " ")
             .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: "\"", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return cleaned.isEmpty ? nil : cleaned
+    }
+
+    private static func inferredCurrencyCode(from text: String) -> String {
+        let lowercased = text.lowercased()
+        if lowercased.contains("₱") || lowercased.contains("php") {
+            return "PHP"
+        }
+        if lowercased.contains("$") || lowercased.contains("usd") {
+            return "USD"
+        }
+        return SupportedCurrency.defaultHomeCurrency.rawValue
     }
 
     private static func firstMatch(pattern: String, in text: String) -> [String]? {

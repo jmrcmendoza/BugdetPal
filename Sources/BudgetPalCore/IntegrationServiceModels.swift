@@ -168,7 +168,7 @@ public struct AIEmailParsingResponse: Codable, Equatable, Sendable {
             amount: amount,
             occurredAt: occurredAt,
             dueDate: dueDate,
-            merchantOrPayee: merchantOrPayee,
+            merchantOrPayee: Self.cleanMerchantOrPayee(merchantOrPayee),
             categoryHint: categoryHint,
             paymentState: paymentState,
             billAmountType: billAmountType,
@@ -177,8 +177,20 @@ public struct AIEmailParsingResponse: Codable, Equatable, Sendable {
             createdAt: createdAt
         )
     }
+
+    private static func cleanMerchantOrPayee(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let withoutAddress = value.split(separator: "<", maxSplits: 1).first.map(String.init) ?? value
+        let cleaned = withoutAddress
+            .replacingOccurrences(of: "\"", with: "")
+            .replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? nil : cleaned
+    }
 }
 
+@MainActor
 public protocol AIEmailParsingClient {
     func parse(_ request: AIEmailParsingRequest) async throws -> AIEmailParsingResponse
 }

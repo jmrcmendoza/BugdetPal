@@ -2,14 +2,51 @@ import BudgetPalCore
 import Foundation
 
 enum BudgetPalConfiguration {
+    enum BuildEnvironment {
+        case debug
+        case release
+    }
+
     static let gmailOAuthClientID = "340380836955-g5b8gi3ur4gere6v8f78vqg10fifvqnu.apps.googleusercontent.com"
     static let gmailOAuthRedirectScheme = "com.googleusercontent.apps.340380836955-g5b8gi3ur4gere6v8f78vqg10fifvqnu"
     static let bundleIdentifier = "com.jmrcmendoza.dev.BudgetPal"
+    static let debugAIParsingEndpointURL = URL(string: "http://127.0.0.1:8787/parse-email")!
+    static let productionAIParsingEndpointURL = URL(string: "https://budgetpal.vercel.app/api/parse-email")!
 
     static var gmailOAuthConfiguration: GmailOAuthConfiguration {
         GmailOAuthConfiguration(
             clientID: gmailOAuthClientID,
             redirectURI: "\(gmailOAuthRedirectScheme):/oauth2redirect"
         )
+    }
+
+    static var currentBuildEnvironment: BuildEnvironment {
+        #if DEBUG
+        return .debug
+        #else
+        return .release
+        #endif
+    }
+
+    static var aiParsingEndpointURL: URL {
+        bundledAIParsingEndpointURL ?? aiParsingEndpointURL(for: currentBuildEnvironment)
+    }
+
+    static func aiParsingEndpointURL(for environment: BuildEnvironment) -> URL {
+        switch environment {
+        case .debug:
+            return debugAIParsingEndpointURL
+        case .release:
+            return productionAIParsingEndpointURL
+        }
+    }
+
+    private static var bundledAIParsingEndpointURL: URL? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "BudgetPalAIParsingEndpointURL") as? String,
+              !value.isEmpty,
+              !value.contains("$(") else {
+            return nil
+        }
+        return URL(string: value)
     }
 }

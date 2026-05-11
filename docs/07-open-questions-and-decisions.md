@@ -140,6 +140,14 @@ Reason: Opening the Swift package in Xcode exposed package schemes, but Xcode re
 
 Impact: Developers should open `BudgetPal.xcodeproj` for Simulator testing, select the `BudgetPal` scheme, choose an iPhone Simulator such as `Velora iPhone 12 Pro`, and Run. Command-line verification succeeded with `xcodebuild -project BudgetPal.xcodeproj -scheme BudgetPal -destination 'platform=iOS Simulator,name=Velora iPhone 12 Pro' build`, followed by `simctl install` and `simctl launch`.
 
+### 2026-05-12 - Production AI parsing uses a Vercel serverless boundary
+
+Decision: BudgetPal's production OpenAI parsing endpoint uses Vercel serverless functions, with the iOS app calling a deployed `/api/parse-email` URL instead of embedding OpenAI credentials.
+
+Reason: The OpenAI API key must remain server-side, while the app still needs a stable endpoint for consented AI-assisted parsing.
+
+Impact: Debug builds default to the local parser at `http://127.0.0.1:8787/parse-email`; release builds default to `https://budgetpal.vercel.app/api/parse-email`, with an Info.plist override available for a custom production domain. Vercel must be configured with `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, and `OPENAI_FALLBACK_MODEL`.
+
 ## Open Questions
 
 - What is the first budget cadence?
@@ -162,11 +170,6 @@ Impact: Developers should open `BudgetPal.xcodeproj` for Simulator testing, sele
   - Options: simple on/off controls only, advanced per-insight thresholds, or preset sensitivity levels.
   - Resolve when: Dashboard or insight settings UI is designed.
 
-- Where should AI parsing run?
-  - Needed by: Phase 3 architecture and privacy controls.
-  - Options: device-side where possible, backend service boundary, or hybrid redaction service.
-  - Resolve when: parser requirements, model choice, and data minimization strategy are known.
-
 ## Resolved Assumptions
 
 - BudgetPal starts as an iOS-first product.
@@ -181,6 +184,7 @@ Impact: Developers should open `BudgetPal.xcodeproj` for Simulator testing, sele
 - Basic budgeting backup should use iCloud/CloudKit private database sync first, with no custom backend dependency.
 - Advanced budgeting intelligence should derive facts from trusted records and label budget/reminder/recurring-charge suggestions as proposals.
 - The initial Phase 1 local testing shell uses file-backed JSON persistence before a production iOS persistence framework is selected.
+- AI parsing runs through a backend service boundary, starting with Vercel serverless functions.
 
 ## Integration Decisions To Revisit Later
 
