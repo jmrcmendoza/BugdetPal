@@ -16,9 +16,15 @@ public enum BudgetCadence: Codable, Equatable, Sendable {
 
 public enum UserPreferenceValidationError: Error, Equatable {
     case emptyCurrencyCode
+    case unsupportedCurrencyCode
     case invalidPayCycle
     case invalidReminderOffset
     case invalidReminderTime
+    case emptyAccountPassword
+    case accountAlreadyExists
+    case accountNotConfigured
+    case invalidPassword
+    case locked
 }
 
 public struct BudgetPreferences: Codable, Equatable, Sendable {
@@ -27,16 +33,30 @@ public struct BudgetPreferences: Codable, Equatable, Sendable {
     public var remindersEnabled: Bool
     public var aiParsingEnabled: Bool
     public var cloudSyncEnabled: Bool
+    public var gmailSyncEnabled: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case cadence
+        case currencyCode
+        case remindersEnabled
+        case aiParsingEnabled
+        case cloudSyncEnabled
+        case gmailSyncEnabled
+    }
 
     public init(
         cadence: BudgetCadence = .monthly,
-        currencyCode: String = "USD",
+        currencyCode: String = SupportedCurrency.defaultHomeCurrency.rawValue,
         remindersEnabled: Bool = false,
         aiParsingEnabled: Bool = false,
-        cloudSyncEnabled: Bool = false
+        cloudSyncEnabled: Bool = false,
+        gmailSyncEnabled: Bool = false
     ) throws {
         guard !currencyCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw UserPreferenceValidationError.emptyCurrencyCode
+        }
+        guard SupportedCurrency(rawValue: currencyCode.uppercased()) != nil else {
+            throw UserPreferenceValidationError.unsupportedCurrencyCode
         }
         if case let .payCycle(days) = cadence, days < 1 {
             throw UserPreferenceValidationError.invalidPayCycle
@@ -47,10 +67,23 @@ public struct BudgetPreferences: Codable, Equatable, Sendable {
         self.remindersEnabled = remindersEnabled
         self.aiParsingEnabled = aiParsingEnabled
         self.cloudSyncEnabled = cloudSyncEnabled
+        self.gmailSyncEnabled = gmailSyncEnabled
     }
 
     public static var `default`: BudgetPreferences {
         try! BudgetPreferences()
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            cadence: container.decodeIfPresent(BudgetCadence.self, forKey: .cadence) ?? .monthly,
+            currencyCode: container.decodeIfPresent(String.self, forKey: .currencyCode) ?? SupportedCurrency.defaultHomeCurrency.rawValue,
+            remindersEnabled: container.decodeIfPresent(Bool.self, forKey: .remindersEnabled) ?? false,
+            aiParsingEnabled: container.decodeIfPresent(Bool.self, forKey: .aiParsingEnabled) ?? false,
+            cloudSyncEnabled: container.decodeIfPresent(Bool.self, forKey: .cloudSyncEnabled) ?? false,
+            gmailSyncEnabled: container.decodeIfPresent(Bool.self, forKey: .gmailSyncEnabled) ?? false
+        )
     }
 }
 
@@ -71,6 +104,32 @@ public struct OnboardingState: Codable, Equatable, Sendable {
 
     public var isComplete: Bool {
         completedAt != nil && acceptedLocalFirstPrivacy
+    }
+}
+
+public struct LocalAccountState: Codable, Equatable, Sendable {
+    public var createdAt: Date?
+    public var homeCurrencyCode: String
+    public var sessionExpiresAt: Date?
+
+    public init(
+        createdAt: Date? = nil,
+        homeCurrencyCode: String = SupportedCurrency.defaultHomeCurrency.rawValue,
+        sessionExpiresAt: Date? = nil
+    ) {
+        self.createdAt = createdAt
+        self.homeCurrencyCode = SupportedCurrency(rawValue: homeCurrencyCode.uppercased())?.rawValue
+            ?? SupportedCurrency.defaultHomeCurrency.rawValue
+        self.sessionExpiresAt = sessionExpiresAt
+    }
+
+    public var isConfigured: Bool {
+        createdAt != nil
+    }
+
+    public func isUnlocked(now: Date = Date()) -> Bool {
+        guard let sessionExpiresAt else { return false }
+        return sessionExpiresAt > now
     }
 }
 

@@ -20,6 +20,8 @@ struct BudgetPalLocalState: Codable, Equatable {
     var aiParsingSettings: AIEmailParsingSettings
     var cloudSyncStatus: CloudSyncStatusSummary
     var firebaseSignals: FirebaseLaunchSignalSink
+    var localAccount: LocalAccountState
+    var exchangeRateCache: ExchangeRateCache
 
     static func empty(calendar: Calendar = Calendar(identifier: .gregorian)) -> BudgetPalLocalState {
         let now = Date()
@@ -49,7 +51,9 @@ struct BudgetPalLocalState: Codable, Equatable {
             gmailConnectionState: .disconnected,
             aiParsingSettings: AIEmailParsingSettings(),
             cloudSyncStatus: CloudSyncStatusSummary(state: .notConfigured),
-            firebaseSignals: FirebaseLaunchSignalSink()
+            firebaseSignals: FirebaseLaunchSignalSink(),
+            localAccount: LocalAccountState(),
+            exchangeRateCache: ExchangeRateCache()
         )
     }
 
@@ -70,6 +74,8 @@ struct BudgetPalLocalState: Codable, Equatable {
         case aiParsingSettings
         case cloudSyncStatus
         case firebaseSignals
+        case localAccount
+        case exchangeRateCache
     }
 
     init(
@@ -88,7 +94,9 @@ struct BudgetPalLocalState: Codable, Equatable {
         gmailConnectionState: OAuthConnectionState,
         aiParsingSettings: AIEmailParsingSettings,
         cloudSyncStatus: CloudSyncStatusSummary,
-        firebaseSignals: FirebaseLaunchSignalSink
+        firebaseSignals: FirebaseLaunchSignalSink,
+        localAccount: LocalAccountState = LocalAccountState(),
+        exchangeRateCache: ExchangeRateCache = ExchangeRateCache()
     ) {
         self.categories = categories
         self.budgetPeriod = budgetPeriod
@@ -106,6 +114,8 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.aiParsingSettings = aiParsingSettings
         self.cloudSyncStatus = cloudSyncStatus
         self.firebaseSignals = firebaseSignals
+        self.localAccount = localAccount
+        self.exchangeRateCache = exchangeRateCache
     }
 
     init(from decoder: Decoder) throws {
@@ -129,6 +139,8 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.aiParsingSettings = try container.decodeIfPresent(AIEmailParsingSettings.self, forKey: .aiParsingSettings) ?? AIEmailParsingSettings()
         self.cloudSyncStatus = try container.decodeIfPresent(CloudSyncStatusSummary.self, forKey: .cloudSyncStatus) ?? CloudSyncStatusSummary(state: .notConfigured)
         self.firebaseSignals = try container.decodeIfPresent(FirebaseLaunchSignalSink.self, forKey: .firebaseSignals) ?? FirebaseLaunchSignalSink()
+        self.localAccount = try container.decodeIfPresent(LocalAccountState.self, forKey: .localAccount) ?? LocalAccountState()
+        self.exchangeRateCache = try container.decodeIfPresent(ExchangeRateCache.self, forKey: .exchangeRateCache) ?? ExchangeRateCache()
     }
 
     private static func fallbackPeriod(now: Date) -> BudgetPeriod {
@@ -189,15 +201,30 @@ final class BudgetPalStore: ObservableObject {
     private let explicitStorageURL: URL?
     private let reminderScheduler: BillReminderScheduling
     private let requestsSystemNotifications: Bool
+    private let credentialStore: any LocalCredentialStore
+    private let exchangeRateClient: any ExchangeRateClient
+    private let gmailOAuthManager: any GmailOAuthManaging
+    private let gmailClient: any GmailClient
+    private let sessionDuration: TimeInterval
 
     init(
         storageURL: URL? = nil,
         reminderScheduler: BillReminderScheduling = UserNotificationBillReminderScheduler(),
-        requestsSystemNotifications: Bool = true
+        requestsSystemNotifications: Bool = true,
+        credentialStore: any LocalCredentialStore = KeychainLocalCredentialStore(),
+        exchangeRateClient: any ExchangeRateClient = FrankfurterExchangeRateClient(),
+        gmailOAuthManager: any GmailOAuthManaging = NativeGmailOAuthManager(),
+        gmailClient: any GmailClient = GmailAPIClient(),
+        sessionDuration: TimeInterval = 30 * 24 * 60 * 60
     ) {
         self.explicitStorageURL = storageURL
         self.reminderScheduler = reminderScheduler
         self.requestsSystemNotifications = requestsSystemNotifications
+        self.credentialStore = credentialStore
+        self.exchangeRateClient = exchangeRateClient
+        self.gmailOAuthManager = gmailOAuthManager
+        self.gmailClient = gmailClient
+        self.sessionDuration = sessionDuration
         self.state = BudgetPalLocalState.empty()
         encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -214,7 +241,37 @@ final class BudgetPalStore: ObservableObject {
             period: state.budgetPeriod,
             today: Date(),
             paymentOverrides: state.paymentOverrides,
-            currencyCode: state.preferences.currencyCode
+            currencyCode: state.preferences.currencyCode,
+            exchangeRates: state.exchangeRateCache
+        )
+    }
+
+    var hasLocalAccount: Bool {
+        state.localAccount.isConfigured
+    }
+
+    var isUnlocked: Bool {
+        state.localAccount.isUnlocked()
+    }
+
+    var supportedCurrencyCodes: [String] {
+        SupportedCurrency.allCases.map(\.rawValue)
+    }
+
+    var homeCurrencyCode: String {
+        state.localAccount.homeCurrencyCode
+    }
+
+    var temporaryGmailSyncBoundary: EmailSyncBoundary {
+        // TODO: Temporary early-testing cap. Replace with last-successful-sync tracking.
+        let startDate = ISO8601DateFormatter().date(from: "2026-05-01T00:00:00Z")!
+        return try! EmailSyncBoundary(
+            startDate: startDate,
+            endDate: Date(),
+            includedLabelIDs: ["INBOX"],
+            excludedLabelIDs: ["TRASH", "SPAM"],
+            providerQuery: "after:2026/5/1",
+            maxMessages: 100
         )
     }
 
@@ -266,6 +323,61 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
+    func createLocalAccount(password: String, homeCurrency: SupportedCurrency) {
+        guard !state.localAccount.isConfigured else {
+            lastError = "Local account already exists."
+            return
+        }
+        guard !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            lastError = "Enter a password to protect BudgetPal."
+            return
+        }
+
+        do {
+            try credentialStore.savePassword(password)
+            state.localAccount = LocalAccountState(
+                createdAt: Date(),
+                homeCurrencyCode: homeCurrency.rawValue,
+                sessionExpiresAt: Date().addingTimeInterval(sessionDuration)
+            )
+            state.preferences = try BudgetPreferences(
+                cadence: state.preferences.cadence,
+                currencyCode: homeCurrency.rawValue,
+                remindersEnabled: state.preferences.remindersEnabled,
+                aiParsingEnabled: false,
+                cloudSyncEnabled: state.preferences.cloudSyncEnabled,
+                gmailSyncEnabled: false
+            )
+            state.aiParsingSettings = AIEmailParsingSettings()
+            save()
+        } catch {
+            lastError = "Could not create local account."
+        }
+    }
+
+    func unlock(password: String) {
+        guard state.localAccount.isConfigured else {
+            lastError = "Create an account before unlocking."
+            return
+        }
+
+        do {
+            guard try credentialStore.validatePassword(password) else {
+                lastError = "Password did not match."
+                return
+            }
+            state.localAccount.sessionExpiresAt = Date().addingTimeInterval(sessionDuration)
+            save()
+        } catch {
+            lastError = "Could not unlock BudgetPal."
+        }
+    }
+
+    func lock() {
+        state.localAccount.sessionExpiresAt = nil
+        save()
+    }
+
     func completeOnboarding(
         cadence: BudgetCadence,
         currencyCode: String,
@@ -275,10 +387,11 @@ final class BudgetPalStore: ObservableObject {
         do {
             state.preferences = try BudgetPreferences(
                 cadence: cadence,
-                currencyCode: currencyCode,
+                currencyCode: state.preferences.currencyCode,
                 remindersEnabled: remindersEnabled,
                 aiParsingEnabled: state.preferences.aiParsingEnabled,
-                cloudSyncEnabled: state.preferences.cloudSyncEnabled
+                cloudSyncEnabled: state.preferences.cloudSyncEnabled,
+                gmailSyncEnabled: state.preferences.gmailSyncEnabled
             )
             state.onboarding = OnboardingState(
                 completedAt: Date(),
@@ -295,11 +408,11 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
-    func addIncome(name: String, amountText: String, date: Date, repeatsMonthly: Bool) {
+    func addIncome(name: String, amountText: String, date: Date, repeatsMonthly: Bool, currencyCode: String? = nil) {
         do {
             let income = try Income(
                 name: name,
-                amount: try money(from: amountText),
+                amount: try money(from: amountText, currencyCode: currencyCode),
                 receivedDate: date,
                 recurrence: repeatsMonthly ? try RecurrenceRule(frequency: .monthly) : nil,
                 categoryID: state.categories.first { $0.kind == .income }?.id
@@ -311,13 +424,13 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
-    func updateIncome(id: UUID, name: String, amountText: String, date: Date, repeatsMonthly: Bool) {
+    func updateIncome(id: UUID, name: String, amountText: String, date: Date, repeatsMonthly: Bool, currencyCode: String? = nil) {
         guard let index = state.income.firstIndex(where: { $0.id == id }) else { return }
         do {
             state.income[index] = try Income(
                 id: id,
                 name: name,
-                amount: try money(from: amountText),
+                amount: try money(from: amountText, currencyCode: currencyCode),
                 receivedDate: date,
                 recurrence: repeatsMonthly ? try RecurrenceRule(frequency: .monthly) : nil,
                 categoryID: state.income[index].categoryID
@@ -337,12 +450,13 @@ final class BudgetPalStore: ObservableObject {
         isPaid: Bool,
         repeatsMonthly: Bool,
         categoryID: UUID?,
-        reminderEnabled: Bool
+        reminderEnabled: Bool,
+        currencyCode: String? = nil
     ) {
         do {
             let bill = try Bill(
                 name: name,
-                amount: try money(from: amountText),
+                amount: try money(from: amountText, currencyCode: currencyCode),
                 amountType: amountType,
                 spendingTreatment: spendingTreatment,
                 dueDate: dueDate,
@@ -371,14 +485,15 @@ final class BudgetPalStore: ObservableObject {
         isPaid: Bool,
         repeatsMonthly: Bool,
         categoryID: UUID?,
-        reminderEnabled: Bool
+        reminderEnabled: Bool,
+        currencyCode: String? = nil
     ) {
         guard let index = state.bills.firstIndex(where: { $0.id == id }) else { return }
         do {
             state.bills[index] = try Bill(
                 id: id,
                 name: name,
-                amount: try money(from: amountText),
+                amount: try money(from: amountText, currencyCode: currencyCode),
                 amountType: amountType,
                 spendingTreatment: spendingTreatment,
                 dueDate: dueDate,
@@ -394,11 +509,11 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
-    func addExpense(name: String, amountText: String, date: Date, categoryID: UUID) {
+    func addExpense(name: String, amountText: String, date: Date, categoryID: UUID, currencyCode: String? = nil) {
         do {
             let expense = try Expense(
                 name: name,
-                amount: try money(from: amountText),
+                amount: try money(from: amountText, currencyCode: currencyCode),
                 spentAt: date,
                 categoryID: categoryID
             )
@@ -409,13 +524,13 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
-    func updateExpense(id: UUID, name: String, amountText: String, date: Date, categoryID: UUID) {
+    func updateExpense(id: UUID, name: String, amountText: String, date: Date, categoryID: UUID, currencyCode: String? = nil) {
         guard let index = state.expenses.firstIndex(where: { $0.id == id }) else { return }
         do {
             state.expenses[index] = try Expense(
                 id: id,
                 name: name,
-                amount: try money(from: amountText),
+                amount: try money(from: amountText, currencyCode: currencyCode),
                 spentAt: date,
                 categoryID: categoryID
             )
@@ -445,6 +560,7 @@ final class BudgetPalStore: ObservableObject {
         amountText: String,
         date: Date,
         categoryID: UUID?,
+        currencyCode: String? = nil,
         spendingTreatment: BillSpendingTreatment? = nil
     ) {
         guard let item = state.reviewQueue.items.first(where: { $0.id == proposalID }) else {
@@ -457,7 +573,7 @@ final class BudgetPalStore: ObservableObject {
                 proposalID: proposalID,
                 input: ProposedRecordConfirmationInput(
                     name: name,
-                    amount: try money(from: amountText),
+                    amount: try money(from: amountText, currencyCode: currencyCode),
                     date: date,
                     categoryID: categoryID ?? self.categoryID(for: item.proposal),
                     paymentState: item.proposal.paymentState,
@@ -526,6 +642,37 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
+    func syncGmailNow() async {
+        guard state.preferences.gmailSyncEnabled else {
+            lastError = "Enable Gmail sync before scanning."
+            return
+        }
+        guard case .connected = state.gmailConnectionState else {
+            lastError = "Connect Gmail before scanning."
+            return
+        }
+
+        do {
+            let pipeline = DeterministicEmailSyncPipeline(
+                gmailClient: gmailClient,
+                discoveryService: KeywordFinanceEmailDiscoveryService()
+            )
+            let proposals = try await pipeline.scan(boundary: temporaryGmailSyncBoundary)
+            for proposal in proposals {
+                _ = try state.reviewQueue.enqueue(proposal)
+            }
+            if proposals.isEmpty {
+                lastError = "No finance emails found."
+            } else {
+                lastError = nil
+            }
+            save()
+        } catch {
+            lastError = "Could not sync Gmail."
+            save()
+        }
+    }
+
     func deleteIncome(at offsets: IndexSet) {
         state.income.removeOffsets(offsets)
         save()
@@ -568,6 +715,10 @@ final class BudgetPalStore: ObservableObject {
     }
 
     func setAIParsingEnabled(_ enabled: Bool) {
+        setOpenAIAutomationsEnabled(enabled)
+    }
+
+    func setOpenAIAutomationsEnabled(_ enabled: Bool) {
         state.aiParsingSettings.isEnabled = enabled
         state.aiParsingSettings.userConsentedAt = enabled ? Date() : nil
         do {
@@ -576,7 +727,8 @@ final class BudgetPalStore: ObservableObject {
                 currencyCode: state.preferences.currencyCode,
                 remindersEnabled: state.preferences.remindersEnabled,
                 aiParsingEnabled: enabled,
-                cloudSyncEnabled: state.preferences.cloudSyncEnabled
+                cloudSyncEnabled: state.preferences.cloudSyncEnabled,
+                gmailSyncEnabled: state.preferences.gmailSyncEnabled
             )
         } catch {
             lastError = "Could not update AI parsing setting."
@@ -585,12 +737,43 @@ final class BudgetPalStore: ObservableObject {
     }
 
     func disconnectGmail() {
-        state.gmailConnectionState = .disconnected
-        save()
+        Task {
+            await disconnectGmail()
+        }
     }
 
     func markGmailNeedsConfiguration() {
         state.gmailConnectionState = .failed(.missingRequiredScope)
+        save()
+    }
+
+    func connectGmail() async {
+        guard state.preferences.gmailSyncEnabled else {
+            lastError = "Enable Gmail sync before connecting."
+            return
+        }
+
+        state.gmailConnectionState = .connecting
+        save()
+        do {
+            let connectionState = try await gmailOAuthManager.connect(configuration: BudgetPalConfiguration.gmailOAuthConfiguration)
+            state.gmailConnectionState = connectionState
+            save()
+        } catch {
+            state.gmailConnectionState = .failed(.unknown)
+            lastError = "Could not connect Gmail."
+            save()
+        }
+    }
+
+    func disconnectGmail() async {
+        do {
+            state.gmailConnectionState = try await gmailOAuthManager.disconnect()
+        } catch {
+            state.gmailConnectionState = .disconnected
+            lastError = "Could not remove Gmail token."
+        }
+        setGmailSyncEnabled(false)
         save()
     }
 
@@ -602,12 +785,60 @@ final class BudgetPalStore: ObservableObject {
                 currencyCode: state.preferences.currencyCode,
                 remindersEnabled: state.preferences.remindersEnabled,
                 aiParsingEnabled: state.preferences.aiParsingEnabled,
-                cloudSyncEnabled: enabled
+                cloudSyncEnabled: enabled,
+                gmailSyncEnabled: state.preferences.gmailSyncEnabled
             )
         } catch {
             lastError = "Could not update cloud sync setting."
         }
         save()
+    }
+
+    func setGmailSyncEnabled(_ enabled: Bool) {
+        do {
+            state.preferences = try BudgetPreferences(
+                cadence: state.preferences.cadence,
+                currencyCode: state.preferences.currencyCode,
+                remindersEnabled: state.preferences.remindersEnabled,
+                aiParsingEnabled: state.preferences.aiParsingEnabled,
+                cloudSyncEnabled: state.preferences.cloudSyncEnabled,
+                gmailSyncEnabled: enabled
+            )
+        } catch {
+            lastError = "Could not update Gmail sync setting."
+        }
+        save()
+    }
+
+    func refreshExchangeRatesIfNeeded() async {
+        let home = state.preferences.currencyCode
+        let foreignCurrencies = Set(
+            (state.income.map(\.amount.currencyCode) +
+                state.bills.map(\.amount.currencyCode) +
+                state.expenses.map(\.amount.currencyCode))
+                .map { $0.uppercased() }
+                .filter { $0 != home }
+        )
+        guard !foreignCurrencies.isEmpty else { return }
+
+        do {
+            var rates = state.exchangeRateCache.rates
+            for foreign in foreignCurrencies {
+                let forwardRate = try await exchangeRateClient.fetchRate(from: foreign, to: home)
+                let reverseRate = try await exchangeRateClient.fetchRate(from: home, to: foreign)
+                for rate in [forwardRate, reverseRate] {
+                    rates.removeAll {
+                        $0.baseCurrencyCode == rate.baseCurrencyCode &&
+                            $0.quoteCurrencyCode == rate.quoteCurrencyCode
+                    }
+                    rates.append(rate)
+                }
+            }
+            state.exchangeRateCache = ExchangeRateCache(rates: rates)
+            save()
+        } catch {
+            lastError = "Could not refresh exchange rates."
+        }
     }
 
     func approveReminderSuggestion(_ insight: BudgetInsight) {
@@ -643,8 +874,17 @@ final class BudgetPalStore: ObservableObject {
     }
 
     func deleteLocalData() {
+        var credentialDeletionFailed = false
+        do {
+            try credentialStore.deletePassword()
+        } catch {
+            credentialDeletionFailed = true
+        }
         state = BudgetPalLocalState.empty()
         save()
+        if credentialDeletionFailed {
+            lastError = "Could not delete local account password."
+        }
     }
 
     func isPaid(_ bill: Bill) -> Bool {
@@ -792,11 +1032,15 @@ final class BudgetPalStore: ObservableObject {
             .appendingPathComponent("budgetpal-local.json")
     }
 
-    private func money(from text: String) throws -> Money {
+    private func money(from text: String, currencyCode: String? = nil) throws -> Money {
         guard let decimal = Decimal(string: text), decimal > 0 else {
             throw BudgetPalValidationError.nonPositiveAmount
         }
-        return Money(amount: decimal, currencyCode: state.preferences.currencyCode)
+        let selectedCurrency = currencyCode ?? state.preferences.currencyCode
+        guard SupportedCurrency(rawValue: selectedCurrency.uppercased()) != nil else {
+            throw UserPreferenceValidationError.unsupportedCurrencyCode
+        }
+        return Money(amount: decimal, currencyCode: selectedCurrency)
     }
 }
 

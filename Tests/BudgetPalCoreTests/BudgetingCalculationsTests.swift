@@ -54,6 +54,69 @@ final class BudgetingCalculationsTests: XCTestCase {
         XCTAssertEqual(result.upcomingUnpaidBills.map(\.name), ["Electric"])
     }
 
+    func testSafeToSpendConvertsUSDRecordsToHomeCurrencyWhenRateExists() throws {
+        let period = try may2026Period()
+        let expenseCategory = try XCTUnwrap(try DefaultBudgetCategories.all().first { $0.kind == .expense })
+        let result = SafeToSpendCalculator.calculate(
+            income: [
+                try Income(
+                    name: "Paycheck",
+                    amount: Money(amount: 10_000, currencyCode: "PHP"),
+                    receivedDate: try date("2026-05-01T00:00:00Z")
+                )
+            ],
+            bills: [],
+            expenses: [
+                try Expense(
+                    name: "USD purchase",
+                    amount: Money(amount: 10, currencyCode: "USD"),
+                    spentAt: try date("2026-05-04T00:00:00Z"),
+                    categoryID: expenseCategory.id
+                )
+            ],
+            period: period,
+            today: try date("2026-05-08T00:00:00Z"),
+            currencyCode: "PHP",
+            exchangeRates: ExchangeRateCache(rates: [
+                ExchangeRate(baseCurrencyCode: "USD", quoteCurrencyCode: "PHP", rate: 56)
+            ])
+        )
+
+        XCTAssertEqual(result.periodExpenses, Money(amount: 560, currencyCode: "PHP"))
+        XCTAssertEqual(result.safeToSpend, Money(amount: 9_440, currencyCode: "PHP"))
+        XCTAssertEqual(result.conversionWarnings, [])
+    }
+
+    func testSafeToSpendExcludesForeignAmountsWhenRateIsMissing() throws {
+        let period = try may2026Period()
+        let expenseCategory = try XCTUnwrap(try DefaultBudgetCategories.all().first { $0.kind == .expense })
+        let result = SafeToSpendCalculator.calculate(
+            income: [
+                try Income(
+                    name: "Paycheck",
+                    amount: Money(amount: 10_000, currencyCode: "PHP"),
+                    receivedDate: try date("2026-05-01T00:00:00Z")
+                )
+            ],
+            bills: [],
+            expenses: [
+                try Expense(
+                    name: "USD purchase",
+                    amount: Money(amount: 10, currencyCode: "USD"),
+                    spentAt: try date("2026-05-04T00:00:00Z"),
+                    categoryID: expenseCategory.id
+                )
+            ],
+            period: period,
+            today: try date("2026-05-08T00:00:00Z"),
+            currencyCode: "PHP"
+        )
+
+        XCTAssertEqual(result.periodExpenses, Money(amount: 0, currencyCode: "PHP"))
+        XCTAssertEqual(result.safeToSpend, Money(amount: 10_000, currencyCode: "PHP"))
+        XCTAssertEqual(result.conversionWarnings, [.missingRate(from: "USD", to: "PHP")])
+    }
+
     func testRecurrenceExpansionCreatesPeriodOccurrences() throws {
         let period = try may2026Period()
         let monthly = try RecurrenceRule(frequency: .monthly)

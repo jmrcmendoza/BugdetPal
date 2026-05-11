@@ -42,7 +42,7 @@ public enum OAuthConnectionState: Codable, Equatable, Sendable {
     case failed(OAuthConnectionFailure)
 }
 
-public enum OAuthConnectionFailure: String, Codable, Equatable, Sendable {
+public enum OAuthConnectionFailure: String, Codable, Error, Equatable, Sendable {
     case userDeniedPermission
     case expiredToken
     case revokedAccess

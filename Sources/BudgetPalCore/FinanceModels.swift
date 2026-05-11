@@ -7,13 +7,31 @@ public enum BudgetPalValidationError: Error, Equatable {
     case invalidRecurrenceInterval
 }
 
+public enum SupportedCurrency: String, CaseIterable, Codable, Equatable, Sendable, Identifiable {
+    case php = "PHP"
+    case usd = "USD"
+
+    public var id: String { rawValue }
+
+    public static let defaultHomeCurrency: SupportedCurrency = .php
+
+    public var displayName: String {
+        switch self {
+        case .php:
+            return "Philippine Peso"
+        case .usd:
+            return "US Dollar"
+        }
+    }
+}
+
 public struct Money: Codable, Equatable, Sendable {
     public var amount: Decimal
     public var currencyCode: String
 
-    public init(amount: Decimal, currencyCode: String = "USD") {
+    public init(amount: Decimal, currencyCode: String = SupportedCurrency.defaultHomeCurrency.rawValue) {
         self.amount = amount
-        self.currencyCode = currencyCode
+        self.currencyCode = currencyCode.uppercased()
     }
 
     public static let zero = Money(amount: 0)

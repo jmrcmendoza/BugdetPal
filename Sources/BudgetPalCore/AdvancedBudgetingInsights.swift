@@ -132,7 +132,7 @@ public struct BudgetInsightGenerationContext: Codable, Equatable, Sendable {
         comparisonPeriod: BudgetPeriod? = nil,
         today: Date,
         forecastHorizonDays: Int = 14,
-        currencyCode: String = "USD",
+        currencyCode: String = SupportedCurrency.defaultHomeCurrency.rawValue,
         paymentOverrides: [BillPaymentOverride] = []
     ) {
         self.currentPeriod = currentPeriod

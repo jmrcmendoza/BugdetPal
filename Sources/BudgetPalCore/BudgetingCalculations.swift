@@ -4,6 +4,50 @@ public enum BudgetCalculationError: Error, Equatable {
     case unsupportedRecurrenceDate
 }
 
+public struct ExchangeRate: Codable, Equatable, Sendable, Identifiable {
+    public var id: String { "\(baseCurrencyCode)-\(quoteCurrencyCode)" }
+    public var baseCurrencyCode: String
+    public var quoteCurrencyCode: String
+    public var rate: Decimal
+    public var fetchedAt: Date
+    public var provider: String
+
+    public init(
+        baseCurrencyCode: String,
+        quoteCurrencyCode: String,
+        rate: Decimal,
+        fetchedAt: Date = Date(),
+        provider: String = "Frankfurter"
+    ) {
+        self.baseCurrencyCode = baseCurrencyCode.uppercased()
+        self.quoteCurrencyCode = quoteCurrencyCode.uppercased()
+        self.rate = rate
+        self.fetchedAt = fetchedAt
+        self.provider = provider
+    }
+}
+
+public struct ExchangeRateCache: Codable, Equatable, Sendable {
+    public var rates: [ExchangeRate]
+
+    public init(rates: [ExchangeRate] = []) {
+        self.rates = rates
+    }
+
+    public func rate(from baseCurrencyCode: String, to quoteCurrencyCode: String) -> Decimal? {
+        let base = baseCurrencyCode.uppercased()
+        let quote = quoteCurrencyCode.uppercased()
+        if base == quote { return 1 }
+        return rates.first {
+            $0.baseCurrencyCode == base && $0.quoteCurrencyCode == quote
+        }?.rate
+    }
+}
+
+public enum CurrencyConversionWarning: Codable, Equatable, Hashable, Sendable {
+    case missingRate(from: String, to: String)
+}
+
 public struct IncomeOccurrence: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var incomeID: UUID
@@ -140,6 +184,7 @@ public struct SafeToSpendResult: Codable, Equatable, Sendable {
     public var paidBills: Money
     public var safeToSpend: Money
     public var upcomingUnpaidBills: [BillOccurrence]
+    public var conversionWarnings: [CurrencyConversionWarning]
 
     public init(
         periodIncome: Money,
@@ -147,7 +192,8 @@ public struct SafeToSpendResult: Codable, Equatable, Sendable {
         unpaidBills: Money,
         paidBills: Money,
         safeToSpend: Money,
-        upcomingUnpaidBills: [BillOccurrence]
+        upcomingUnpaidBills: [BillOccurrence],
+        conversionWarnings: [CurrencyConversionWarning] = []
     ) {
         self.periodIncome = periodIncome
         self.periodExpenses = periodExpenses
@@ -155,6 +201,7 @@ public struct SafeToSpendResult: Codable, Equatable, Sendable {
         self.paidBills = paidBills
         self.safeToSpend = safeToSpend
         self.upcomingUnpaidBills = upcomingUnpaidBills
+        self.conversionWarnings = conversionWarnings
     }
 }
 
@@ -166,7 +213,8 @@ public enum SafeToSpendCalculator {
         period: BudgetPeriod,
         today: Date,
         paymentOverrides: [BillPaymentOverride] = [],
-        currencyCode: String = "USD",
+        currencyCode: String = SupportedCurrency.defaultHomeCurrency.rawValue,
+        exchangeRates: ExchangeRateCache = ExchangeRateCache(),
         calendar: Calendar = Calendar(identifier: .gregorian)
     ) -> SafeToSpendResult {
         let incomeOccurrences = RecurrenceOccurrenceGenerator.incomeOccurrences(
@@ -182,8 +230,19 @@ public enum SafeToSpendCalculator {
         )
         let periodExpenses = expenses.filter { period.contains($0.spentAt) }
 
-        let incomeTotal = sumMoney(incomeOccurrences.map(\.amount), currencyCode: currencyCode)
-        let expenseTotal = sumMoney(periodExpenses.map(\.amount), currencyCode: currencyCode)
+        var conversionWarnings: [CurrencyConversionWarning] = []
+        let incomeTotal = sumMoney(
+            incomeOccurrences.map(\.amount),
+            currencyCode: currencyCode,
+            exchangeRates: exchangeRates,
+            warnings: &conversionWarnings
+        )
+        let expenseTotal = sumMoney(
+            periodExpenses.map(\.amount),
+            currencyCode: currencyCode,
+            exchangeRates: exchangeRates,
+            warnings: &conversionWarnings
+        )
         let unpaidBillOccurrences = billOccurrences.filter { $0.paymentState == .unpaid }
         let paidBillOccurrences = billOccurrences.filter {
             if case .paid = $0.paymentState { return true }
@@ -191,8 +250,18 @@ public enum SafeToSpendCalculator {
         }
         let countedUnpaidBillOccurrences = unpaidBillOccurrences.filter(\.spendingTreatment.countsInSafeToSpend)
         let countedPaidBillOccurrences = paidBillOccurrences.filter(\.spendingTreatment.countsInSafeToSpend)
-        let unpaidBillTotal = sumMoney(countedUnpaidBillOccurrences.map(\.amount), currencyCode: currencyCode)
-        let paidBillTotal = sumMoney(countedPaidBillOccurrences.map(\.amount), currencyCode: currencyCode)
+        let unpaidBillTotal = sumMoney(
+            countedUnpaidBillOccurrences.map(\.amount),
+            currencyCode: currencyCode,
+            exchangeRates: exchangeRates,
+            warnings: &conversionWarnings
+        )
+        let paidBillTotal = sumMoney(
+            countedPaidBillOccurrences.map(\.amount),
+            currencyCode: currencyCode,
+            exchangeRates: exchangeRates,
+            warnings: &conversionWarnings
+        )
         let safeToSpend = incomeTotal.amount - expenseTotal.amount - unpaidBillTotal.amount
 
         return SafeToSpendResult(
@@ -201,17 +270,32 @@ public enum SafeToSpendCalculator {
             unpaidBills: unpaidBillTotal,
             paidBills: paidBillTotal,
             safeToSpend: Money(amount: safeToSpend, currencyCode: currencyCode),
-            upcomingUnpaidBills: unpaidBillOccurrences.filter { $0.dueDate >= today }.sorted { $0.dueDate < $1.dueDate }
+            upcomingUnpaidBills: unpaidBillOccurrences.filter { $0.dueDate >= today }.sorted { $0.dueDate < $1.dueDate },
+            conversionWarnings: Array(Set(conversionWarnings))
         )
     }
 
-    private static func sumMoney(_ values: [Money], currencyCode: String) -> Money {
-        Money(
-            amount: values
-                .filter { $0.currencyCode == currencyCode }
-                .map(\.amount)
-                .reduce(Decimal(0), +),
-            currencyCode: currencyCode
+    private static func sumMoney(
+        _ values: [Money],
+        currencyCode: String,
+        exchangeRates: ExchangeRateCache,
+        warnings: inout [CurrencyConversionWarning]
+    ) -> Money {
+        let target = currencyCode.uppercased()
+        let total = values.reduce(Decimal(0)) { partial, money in
+            let source = money.currencyCode.uppercased()
+            if source == target {
+                return partial + money.amount
+            }
+            guard let rate = exchangeRates.rate(from: source, to: target) else {
+                warnings.append(.missingRate(from: source, to: target))
+                return partial
+            }
+            return partial + (money.amount * rate)
+        }
+        return Money(
+            amount: total,
+            currencyCode: target
         )
     }
 }

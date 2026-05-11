@@ -34,6 +34,7 @@ public struct GmailOAuthConfiguration: Codable, Equatable, Sendable {
     }
 }
 
+@MainActor
 public protocol GmailOAuthManaging {
     func connectionState() async -> OAuthConnectionState
     func connect(configuration: GmailOAuthConfiguration) async throws -> OAuthConnectionState
@@ -50,6 +51,7 @@ public struct GmailMessageEnvelope: Equatable, Sendable {
     }
 }
 
+@MainActor
 public protocol GmailClient {
     func fetchMessages(boundary: EmailSyncBoundary) async throws -> [GmailMessageEnvelope]
 }
@@ -63,6 +65,7 @@ public protocol EmailDiscoveryService {
     func classify(_ candidate: FinanceEmailCandidate) -> FinanceEmailClassification
 }
 
+@MainActor
 public protocol EmailSyncService {
     func scan(boundary: EmailSyncBoundary) async throws -> [ProposedFinancialRecord]
 }

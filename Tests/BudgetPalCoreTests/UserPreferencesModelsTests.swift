@@ -2,6 +2,11 @@ import XCTest
 @testable import BudgetPalCore
 
 final class UserPreferencesModelsTests: XCTestCase {
+    func testDefaultPreferencesUsePHPAndOnlySupportPHPAndUSD() throws {
+        XCTAssertEqual(BudgetPreferences.default.currencyCode, "PHP")
+        XCTAssertEqual(SupportedCurrency.allCases.map(\.rawValue), ["PHP", "USD"])
+    }
+
     func testPreferencesOnboardingReminderAndOverrideRoundTrip() throws {
         let billID = UUID()
         let preferences = try BudgetPreferences(
@@ -68,6 +73,7 @@ final class UserPreferencesModelsTests: XCTestCase {
     func testRejectsInvalidPreferenceValues() {
         XCTAssertThrowsError(try BudgetPreferences(cadence: .payCycle(days: 0)))
         XCTAssertThrowsError(try BudgetPreferences(currencyCode: ""))
+        XCTAssertThrowsError(try BudgetPreferences(currencyCode: "EUR"))
         XCTAssertThrowsError(try ReminderPreference(billID: UUID(), daysBeforeDue: -1))
         XCTAssertThrowsError(try ReminderPreference(billID: UUID(), hour: 24))
     }
