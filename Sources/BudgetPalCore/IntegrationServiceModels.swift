@@ -89,13 +89,188 @@ public struct AIEmailParsingSettings: Codable, Equatable, Sendable {
     }
 }
 
+public enum AIAssistanceTask: String, Codable, Equatable, Sendable {
+    case recordDraft
+    case categorySuggestion
+    case recurringSuggestion
+    case insightSummary
+}
+
+public struct AIRecordDraftRequest: Codable, Equatable, Sendable {
+    public var text: String
+    public var preferredKind: ProposedRecordKind?
+    public var currencyCode: String
+    public var categoryNames: [String]
+    public var createdAt: Date
+
+    public init(
+        text: String,
+        preferredKind: ProposedRecordKind? = nil,
+        currencyCode: String,
+        categoryNames: [String] = [],
+        createdAt: Date = Date()
+    ) {
+        self.text = text
+        self.preferredKind = preferredKind
+        self.currencyCode = currencyCode
+        self.categoryNames = categoryNames
+        self.createdAt = createdAt
+    }
+}
+
+public struct AIRecordDraft: Codable, Equatable, Sendable {
+    public var kind: ProposedRecordKind
+    public var name: String?
+    public var amount: Money?
+    public var date: Date?
+    public var categoryName: String?
+    public var billAmountType: BillAmountType?
+    public var billSpendingTreatment: BillSpendingTreatment?
+    public var repeatsMonthly: Bool
+    public var confidenceReasons: [String]
+
+    public init(
+        kind: ProposedRecordKind,
+        name: String? = nil,
+        amount: Money? = nil,
+        date: Date? = nil,
+        categoryName: String? = nil,
+        billAmountType: BillAmountType? = nil,
+        billSpendingTreatment: BillSpendingTreatment? = nil,
+        repeatsMonthly: Bool = false,
+        confidenceReasons: [String] = []
+    ) {
+        self.kind = kind
+        self.name = name
+        self.amount = amount
+        self.date = date
+        self.categoryName = categoryName
+        self.billAmountType = billAmountType
+        self.billSpendingTreatment = billSpendingTreatment
+        self.repeatsMonthly = repeatsMonthly
+        self.confidenceReasons = confidenceReasons
+    }
+}
+
+public struct AICategorySuggestionRequest: Codable, Equatable, Sendable {
+    public var expenseName: String
+    public var amount: Money?
+    public var categoryNames: [String]
+
+    public init(expenseName: String, amount: Money? = nil, categoryNames: [String]) {
+        self.expenseName = expenseName
+        self.amount = amount
+        self.categoryNames = categoryNames
+    }
+}
+
+public struct AICategorySuggestion: Codable, Equatable, Sendable {
+    public var categoryName: String?
+    public var confidence: Decimal
+    public var reasons: [String]
+
+    public init(categoryName: String?, confidence: Decimal, reasons: [String] = []) {
+        self.categoryName = categoryName
+        self.confidence = min(max(confidence, 0), 1)
+        self.reasons = reasons
+    }
+}
+
+public struct AITrustedRecordSummary: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var kind: ProposedRecordKind
+    public var name: String
+    public var amount: Money
+    public var date: Date
+
+    public init(id: UUID, kind: ProposedRecordKind, name: String, amount: Money, date: Date) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.amount = amount
+        self.date = date
+    }
+}
+
+public struct AIRecurringSuggestionRequest: Codable, Equatable, Sendable {
+    public var records: [AITrustedRecordSummary]
+
+    public init(records: [AITrustedRecordSummary]) {
+        self.records = records
+    }
+}
+
+public struct AIRecurringSuggestion: Codable, Equatable, Sendable {
+    public var sourceRecordIDs: [UUID]
+    public var frequency: RecurrenceFrequency?
+    public var summary: String
+
+    public init(sourceRecordIDs: [UUID], frequency: RecurrenceFrequency?, summary: String) {
+        self.sourceRecordIDs = sourceRecordIDs
+        self.frequency = frequency
+        self.summary = summary
+    }
+}
+
+public struct AIInsightSummaryRequest: Codable, Equatable, Sendable {
+    public var title: String
+    public var summary: String
+    public var explanation: String
+    public var calculationInputs: [String]
+    public var sourceRecordNames: [String]
+
+    public init(
+        title: String,
+        summary: String,
+        explanation: String,
+        calculationInputs: [String],
+        sourceRecordNames: [String]
+    ) {
+        self.title = title
+        self.summary = summary
+        self.explanation = explanation
+        self.calculationInputs = calculationInputs
+        self.sourceRecordNames = sourceRecordNames
+    }
+}
+
+public struct AIInsightSummary: Codable, Equatable, Sendable {
+    public var text: String
+    public var caveats: [String]
+
+    public init(text: String, caveats: [String] = []) {
+        self.text = text
+        self.caveats = caveats
+    }
+}
+
 public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
+    public struct BillContext: Codable, Equatable, Sendable {
+        public var billID: UUID
+        public var name: String
+        public var currencyCode: String
+        public var spendingTreatment: BillSpendingTreatment
+
+        public init(
+            billID: UUID,
+            name: String,
+            currencyCode: String,
+            spendingTreatment: BillSpendingTreatment
+        ) {
+            self.billID = billID
+            self.name = name
+            self.currencyCode = currencyCode
+            self.spendingTreatment = spendingTreatment
+        }
+    }
+
     public var source: EmailMessageSourceReference
     public var senderDomain: String?
     public var subjectExcerpt: String?
     public var snippetExcerpt: String?
     public var bodyExcerpt: String
     public var deterministicKindHint: ProposedRecordKind?
+    public var matchedBillContext: BillContext?
     public var createdAt: Date
 
     public init(
@@ -105,6 +280,7 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
         snippetExcerpt: String?,
         bodyExcerpt: String,
         deterministicKindHint: ProposedRecordKind? = nil,
+        matchedBillContext: BillContext? = nil,
         createdAt: Date = Date()
     ) {
         self.source = source
@@ -113,6 +289,7 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
         self.snippetExcerpt = snippetExcerpt
         self.bodyExcerpt = bodyExcerpt
         self.deterministicKindHint = deterministicKindHint
+        self.matchedBillContext = matchedBillContext
         self.createdAt = createdAt
     }
 }
@@ -193,6 +370,14 @@ public struct AIEmailParsingResponse: Codable, Equatable, Sendable {
 @MainActor
 public protocol AIEmailParsingClient {
     func parse(_ request: AIEmailParsingRequest) async throws -> AIEmailParsingResponse
+}
+
+@MainActor
+public protocol AIAssistanceClient {
+    func draftRecord(_ request: AIRecordDraftRequest) async throws -> AIRecordDraft
+    func suggestCategory(_ request: AICategorySuggestionRequest) async throws -> AICategorySuggestion
+    func suggestRecurringRecords(_ request: AIRecurringSuggestionRequest) async throws -> [AIRecurringSuggestion]
+    func summarizeInsight(_ request: AIInsightSummaryRequest) async throws -> AIInsightSummary
 }
 
 public struct OpenAIEmailParsingConfiguration: Codable, Equatable, Sendable {

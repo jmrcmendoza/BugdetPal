@@ -13,6 +13,14 @@ final class BudgetPalStoreTests: XCTestCase {
             BudgetPalConfiguration.aiParsingEndpointURL(for: .release),
             URL(string: "https://budgetpal.vercel.app/api/parse-email")
         )
+        XCTAssertEqual(
+            BudgetPalConfiguration.aiAssistanceEndpointURL(for: .debug),
+            URL(string: "http://127.0.0.1:8787/ai-assist")
+        )
+        XCTAssertEqual(
+            BudgetPalConfiguration.aiAssistanceEndpointURL(for: .release),
+            URL(string: "https://budgetpal.vercel.app/api/ai-assist")
+        )
 
         let store = BudgetPalStore(
             storageURL: temporaryURL(),
@@ -23,6 +31,7 @@ final class BudgetPalStoreTests: XCTestCase {
         )
 
         XCTAssertEqual(store.configuredAIParsingEndpointURL, BudgetPalConfiguration.aiParsingEndpointURL)
+        XCTAssertEqual(store.configuredAIAssistanceEndpointURL, BudgetPalConfiguration.aiAssistanceEndpointURL)
     }
 
     func testTemporaryGmailSyncBoundaryStartsAtBeginningOfMayForBroaderEarlyScans() throws {
@@ -128,7 +137,182 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.state.preferences.gmailSyncEnabled)
         XCTAssertTrue(reloaded.state.aiParsingSettings.isEnabled)
         XCTAssertTrue(reloaded.state.preferences.aiParsingEnabled)
-        XCTAssertEqual(reloaded.state.aiParsingSettings.endpointURL, BudgetPalConfiguration.aiParsingEndpointURL)
+        XCTAssertEqual(reloaded.state.aiParsingSettings.endpointURL, BudgetPalConfiguration.aiAssistanceEndpointURL)
+    }
+
+    func testAIAssistanceRequiresOpenAIFlagAndDoesNotSaveDrafts() async throws {
+        let aiClient = FakeAIAssistanceClient()
+        aiClient.recordDraft = AIRecordDraft(
+            kind: .expense,
+            name: "Groceries",
+            amount: Money(amount: 850, currencyCode: "PHP"),
+            date: date("2026-05-10T00:00:00Z"),
+            categoryName: "Groceries",
+            confidenceReasons: ["user_text"]
+        )
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiAssistanceClient: aiClient
+        )
+        store.load()
+
+        let disabledDraft = await store.draftRecordFromText("groceries 850 today", preferredKind: .expense)
+        XCTAssertNil(disabledDraft)
+        XCTAssertEqual(aiClient.recordDraftRequests.count, 0)
+
+        store.setOpenAIAutomationsEnabled(true)
+        let draft = await store.draftRecordFromText("groceries 850 today", preferredKind: .expense)
+
+        XCTAssertEqual(draft?.name, "Groceries")
+        XCTAssertEqual(draft?.amount?.amount, Decimal(850))
+        XCTAssertEqual(aiClient.recordDraftRequests.count, 1)
+        XCTAssertTrue(store.state.expenses.isEmpty)
+    }
+
+    func testAIAssistanceDropsAbsurdBillDraftDates() async throws {
+        let aiClient = FakeAIAssistanceClient()
+        aiClient.recordDraft = AIRecordDraft(
+            kind: .bill,
+            name: "Credit Card",
+            amount: Money(amount: 5000, currencyCode: "PHP"),
+            date: date("5420-01-05T00:00:00Z"),
+            billAmountType: .variableEstimate,
+            confidenceReasons: ["user_text"]
+        )
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiAssistanceClient: aiClient
+        )
+        store.load()
+        store.setOpenAIAutomationsEnabled(true)
+
+        let draft = await store.draftRecordFromText("credit card due every 5th", preferredKind: .bill)
+
+        XCTAssertEqual(draft?.name, "Credit Card")
+        XCTAssertNil(draft?.date)
+        XCTAssertEqual(aiClient.recordDraftRequests.count, 1)
+    }
+
+    func testAIAssistanceTreatsBillDraftWithAmountAsFixed() async throws {
+        let aiClient = FakeAIAssistanceClient()
+        aiClient.recordDraft = AIRecordDraft(
+            kind: .bill,
+            name: "Internet",
+            amount: Money(amount: 1799, currencyCode: "PHP"),
+            date: Date(),
+            billAmountType: .variableEstimate,
+            billSpendingTreatment: .expensesTrackedSeparately,
+            confidenceReasons: ["amount_in_text"]
+        )
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiAssistanceClient: aiClient
+        )
+        store.load()
+        store.setOpenAIAutomationsEnabled(true)
+
+        let draft = await store.draftRecordFromText("internet bill 1799 every month", preferredKind: .bill)
+
+        XCTAssertEqual(draft?.billAmountType, .fixed)
+        XCTAssertEqual(draft?.billSpendingTreatment, .countsAsBill)
+    }
+
+    func testAIAssistanceSuggestsOnlyExistingExpenseCategories() async throws {
+        let aiClient = FakeAIAssistanceClient()
+        aiClient.categorySuggestion = AICategorySuggestion(categoryName: "Groceries", confidence: 0.9, reasons: ["merchant"])
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiAssistanceClient: aiClient
+        )
+        store.load()
+        store.setOpenAIAutomationsEnabled(true)
+
+        let categoryID = await store.suggestExpenseCategory(name: "Supermarket", amountText: "1200", currencyCode: "PHP")
+
+        XCTAssertEqual(categoryID, store.expenseCategories.first { $0.name == "Groceries" }?.id)
+        XCTAssertEqual(aiClient.categoryRequests.count, 1)
+    }
+
+    func testAIAssistanceSummarizesDeterministicInsightsWithoutChangingRecords() async throws {
+        let aiClient = FakeAIAssistanceClient()
+        aiClient.insightSummary = AIInsightSummary(text: "Your unpaid bills are reducing what is safe to spend.", caveats: ["No records were changed."])
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiAssistanceClient: aiClient
+        )
+        store.load()
+        store.setOpenAIAutomationsEnabled(true)
+        let insight = BudgetInsight(
+            type: .safeToSpendForecast,
+            tone: .informational,
+            title: "Safe to Spend forecast",
+            summary: "Safe to Spend is PHP 100.",
+            generatedAt: date("2026-05-10T00:00:00Z"),
+            detail: BudgetInsightDetail(
+                explanation: "Derived from trusted records.",
+                calculationInputs: ["Trusted bills"],
+                sourceRecords: [],
+                isProposal: false,
+                changesFinancialState: false
+            )
+        )
+
+        let summary = await store.summarizeInsightWithAI(insight)
+
+        XCTAssertEqual(summary?.text, "Your unpaid bills are reducing what is safe to spend.")
+        XCTAssertEqual(aiClient.insightRequests.count, 1)
+        XCTAssertTrue(store.state.bills.isEmpty)
+        XCTAssertTrue(store.state.expenses.isEmpty)
+    }
+
+    func testAIAssistanceSuggestsRecurringRecordsFromTrustedRecordsOnly() async throws {
+        let aiClient = FakeAIAssistanceClient()
+        aiClient.recurringSuggestions = [
+            AIRecurringSuggestion(sourceRecordIDs: [], frequency: .monthly, summary: "Looks monthly.")
+        ]
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiAssistanceClient: aiClient
+        )
+        store.load()
+        store.setOpenAIAutomationsEnabled(true)
+        store.addExpense(
+            name: "Subscription",
+            amountText: "199",
+            date: date("2026-05-10T00:00:00Z"),
+            categoryID: try XCTUnwrap(store.expenseCategories.first?.id),
+            currencyCode: "PHP"
+        )
+
+        let suggestions = await store.recurringSuggestionsFromTrustedRecords()
+
+        XCTAssertEqual(suggestions.first?.frequency, .monthly)
+        XCTAssertEqual(aiClient.recurringRequests.count, 1)
+        XCTAssertEqual(aiClient.recurringRequests.first?.records.count, 1)
     }
 
     func testConnectGmailUsesOAuthManagerWhenSyncIsEnabled() async throws {
@@ -181,7 +365,11 @@ final class BudgetPalStoreTests: XCTestCase {
 
     func testSyncGmailNowFetchesAndEnqueuesParsedProposals() async throws {
         let envelope = try gmailEnvelope(
-            body: "Merchant: Neighborhood Market\nTotal charged: $84.25\nPurchase date: 2026-05-04"
+            senderDomain: "utility.example",
+            sender: "billing@utility.example",
+            subject: "Utility bill due",
+            snippet: "Amount due $84.25",
+            body: "Merchant: Utility Provider\nAmount due: $84.25\nDue date: 2026-05-04"
         )
         let oauth = FakeGmailOAuthManager(result: .connected(
             provider: .gmail,
@@ -205,7 +393,8 @@ final class BudgetPalStoreTests: XCTestCase {
         await store.syncGmailNow()
 
         XCTAssertEqual(store.pendingReviewCount, 1)
-        XCTAssertEqual(store.pendingReviewItems.first?.proposal.merchantOrPayee, "Neighborhood Market")
+        XCTAssertEqual(store.pendingReviewItems.first?.proposal.kind, .bill)
+        XCTAssertEqual(store.pendingReviewItems.first?.proposal.merchantOrPayee, "Utility Provider")
         XCTAssertEqual(store.temporaryGmailLastSyncCheckpoint, date("2026-05-01T00:00:00Z"))
         XCTAssertEqual(gmailClient.observedBoundaries.last?.providerQuery, "after:2026/4/30")
         XCTAssertEqual(gmailClient.observedBoundaries.last?.startDate, date("2026-05-01T00:00:00Z"))
@@ -248,22 +437,58 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertEqual(proposal.amount?.amount, Decimal(string: "1234.56"))
     }
 
-    func testSyncGmailUsesAIWhenDeterministicProposalIsMissingAmount() async throws {
+    func testSyncGmailIgnoresApprovedExpensePatterns() async throws {
+        let sharedPatterns = FakeSharedPatternService(patterns: [try approvedExpensePattern()])
+        let envelope = try gmailEnvelope(
+            senderDomain: "market.example",
+            sender: "receipts@market.example",
+            subject: "Receipt",
+            snippet: "Your order total is PHP 257.00",
+            body: "Order total: PHP 257.00\nDate: 2026-05-10"
+        )
+        let oauth = FakeGmailOAuthManager(result: .connected(
+            provider: .gmail,
+            accountIdentifierHash: "account-hash",
+            connectedAt: Date()
+        ))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            gmailOAuthManager: oauth,
+            gmailClient: FakeGmailClient(envelopes: [envelope]),
+            sharedPatternService: sharedPatterns
+        )
+        store.load()
+        store.setGmailSyncEnabled(true)
+        await store.connectGmail()
+
+        await store.syncGmailNow()
+
+        XCTAssertTrue(store.pendingReviewItems.isEmpty)
+        XCTAssertEqual(store.lastGmailSyncStatus, "Scanned 1 Gmail messages; non-bill matches were ignored.")
+    }
+
+    func testSyncGmailDoesNotUseAIWhenDeterministicProposalIsMissingAmount() async throws {
         let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
             kind: .bill,
             amount: Money(amount: 249, currencyCode: "PHP"),
             dueDate: date("2026-05-10T00:00:00Z"),
-            merchantOrPayee: "foodpanda",
-            categoryHint: "Food",
+            merchantOrPayee: "BPI Credit Card",
+            categoryHint: "Credit Card",
             paymentState: .unpaid,
+            billAmountType: .variableEstimate,
+            billSpendingTreatment: .expensesTrackedSeparately,
             confidence: try ParserConfidence(score: 0.86, reasons: ["openai-amount-found"])
         ))
         let envelope = try gmailEnvelope(
-            senderDomain: "foodpanda.ph",
-            sender: "foodpanda <contact@foodpanda.ph>",
-            subject: "Your foodpanda bill",
-            snippet: "Bill available",
-            body: "Your order is ready for review. Due date: 2026-05-10"
+            senderDomain: "bpi.com.ph",
+            sender: "BPI Cards <cards@bpi.com.ph>",
+            subject: "BPI Credit Card statement",
+            snippet: "Your statement is available",
+            body: "Your credit card statement is ready for review. Due date: 2026-05-10"
         )
         let oauth = FakeGmailOAuthManager(result: .connected(
             provider: .gmail,
@@ -282,18 +507,27 @@ final class BudgetPalStoreTests: XCTestCase {
             aiParsingClient: aiClient
         )
         store.load()
+        store.addBill(
+            name: "BPI Credit Card",
+            amountText: "1",
+            amountType: .variableEstimate,
+            spendingTreatment: .expensesTrackedSeparately,
+            dueDate: date("2026-05-10T00:00:00Z"),
+            isPaid: false,
+            repeatsMonthly: true,
+            categoryID: nil,
+            reminderEnabled: false,
+            currencyCode: "PHP"
+        )
         store.setGmailSyncEnabled(true)
         store.setOpenAIAutomationsEnabled(true)
         await store.connectGmail()
 
         await store.syncGmailNow()
 
-        let proposal = try XCTUnwrap(store.pendingReviewItems.first?.proposal)
-        XCTAssertEqual(proposal.parserIdentifier, "openai-assisted-email-parser-v1")
-        XCTAssertEqual(proposal.amount?.amount, Decimal(249))
-        XCTAssertEqual(proposal.merchantOrPayee, "foodpanda")
-        XCTAssertEqual(aiClient.requests.count, 1)
-        XCTAssertEqual(aiClient.requests.first?.senderDomain, "foodpanda.ph")
+        XCTAssertTrue(store.pendingReviewItems.isEmpty)
+        XCTAssertTrue(aiClient.requests.isEmpty)
+        XCTAssertEqual(store.lastGmailSyncStatus, "Scanned 1 Gmail messages; bill-like matches were missing an amount in the email body.")
     }
 
     func testSyncGmailDoesNotCallAIWhenOpenAIIsDisabled() async throws {
@@ -330,6 +564,18 @@ final class BudgetPalStoreTests: XCTestCase {
             aiParsingClient: aiClient
         )
         store.load()
+        store.addBill(
+            name: "Foodpanda Credit Card",
+            amountText: "1",
+            amountType: .variableEstimate,
+            spendingTreatment: .expensesTrackedSeparately,
+            dueDate: date("2026-05-10T00:00:00Z"),
+            isPaid: false,
+            repeatsMonthly: true,
+            categoryID: nil,
+            reminderEnabled: false,
+            currencyCode: "PHP"
+        )
         store.setGmailSyncEnabled(true)
         store.setOpenAIAutomationsEnabled(false)
         await store.connectGmail()
@@ -340,7 +586,7 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertTrue(aiClient.requests.isEmpty)
     }
 
-    func testSyncGmailWithAIDisabledStillReviewsDeterministicPurchaseReceipts() async throws {
+    func testSyncGmailIgnoresDeterministicPurchaseReceipts() async throws {
         let envelope = try gmailEnvelope(
             senderDomain: "pandamart.ph",
             sender: "pandamart <contact@pandamart.ph>",
@@ -376,11 +622,118 @@ final class BudgetPalStoreTests: XCTestCase {
 
         await store.syncGmailNow()
 
-        let proposal = try XCTUnwrap(store.pendingReviewItems.first?.proposal)
-        XCTAssertEqual(proposal.parserIdentifier, "deterministic-email-parser-v1")
-        XCTAssertEqual(proposal.kind, .expense)
-        XCTAssertEqual(proposal.amount?.amount, Decimal(257))
-        XCTAssertEqual(proposal.merchantOrPayee, "pandamart")
+        XCTAssertTrue(store.pendingReviewItems.isEmpty)
+        XCTAssertEqual(store.lastGmailSyncStatus, "Scanned 1 Gmail messages; non-bill matches were ignored.")
+    }
+
+    func testSyncGmailDoesNotCallAIForFixedBills() async throws {
+        let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
+            kind: .bill,
+            amount: Money(amount: 249, currencyCode: "PHP"),
+            dueDate: date("2026-05-10T00:00:00Z"),
+            merchantOrPayee: "BPI Credit Card",
+            paymentState: .unpaid,
+            confidence: try ParserConfidence(score: 0.86, reasons: ["openai-amount-found"])
+        ))
+        let envelope = try gmailEnvelope(
+            senderDomain: "bpi.com.ph",
+            sender: "BPI Cards <cards@bpi.com.ph>",
+            subject: "BPI Credit Card statement",
+            snippet: "Your statement is available",
+            body: "Your credit card statement is ready for review. Due date: 2026-05-10"
+        )
+        let oauth = FakeGmailOAuthManager(result: .connected(
+            provider: .gmail,
+            accountIdentifierHash: "account-hash",
+            connectedAt: Date()
+        ))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            gmailOAuthManager: oauth,
+            gmailClient: FakeGmailClient(envelopes: [envelope]),
+            sharedPatternService: FakeSharedPatternService(patterns: []),
+            aiParsingClient: aiClient
+        )
+        store.load()
+        store.addBill(
+            name: "BPI Credit Card",
+            amountText: "1",
+            amountType: .fixed,
+            spendingTreatment: .countsAsBill,
+            dueDate: date("2026-05-10T00:00:00Z"),
+            isPaid: false,
+            repeatsMonthly: true,
+            categoryID: nil,
+            reminderEnabled: false,
+            currencyCode: "PHP"
+        )
+        store.setGmailSyncEnabled(true)
+        store.setOpenAIAutomationsEnabled(true)
+        await store.connectGmail()
+
+        await store.syncGmailNow()
+
+        XCTAssertTrue(store.pendingReviewItems.isEmpty)
+        XCTAssertTrue(aiClient.requests.isEmpty)
+    }
+
+    func testSyncGmailIgnoresNonBillAIResponses() async throws {
+        let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
+            kind: .expense,
+            amount: Money(amount: 249, currencyCode: "PHP"),
+            occurredAt: date("2026-05-10T00:00:00Z"),
+            merchantOrPayee: "BPI Credit Card",
+            paymentState: .paid(on: date("2026-05-10T00:00:00Z")),
+            confidence: try ParserConfidence(score: 0.86, reasons: ["openai-amount-found"])
+        ))
+        let envelope = try gmailEnvelope(
+            senderDomain: "bpi.com.ph",
+            sender: "BPI Cards <cards@bpi.com.ph>",
+            subject: "BPI Credit Card statement",
+            snippet: "Your statement is available",
+            body: "Your credit card statement is ready for review. Due date: 2026-05-10"
+        )
+        let oauth = FakeGmailOAuthManager(result: .connected(
+            provider: .gmail,
+            accountIdentifierHash: "account-hash",
+            connectedAt: Date()
+        ))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            gmailOAuthManager: oauth,
+            gmailClient: FakeGmailClient(envelopes: [envelope]),
+            sharedPatternService: FakeSharedPatternService(patterns: []),
+            aiParsingClient: aiClient
+        )
+        store.load()
+        store.addBill(
+            name: "BPI Credit Card",
+            amountText: "1",
+            amountType: .variableEstimate,
+            spendingTreatment: .expensesTrackedSeparately,
+            dueDate: date("2026-05-10T00:00:00Z"),
+            isPaid: false,
+            repeatsMonthly: true,
+            categoryID: nil,
+            reminderEnabled: false,
+            currencyCode: "PHP"
+        )
+        store.setGmailSyncEnabled(true)
+        store.setOpenAIAutomationsEnabled(true)
+        await store.connectGmail()
+
+        await store.syncGmailNow()
+
+        XCTAssertTrue(store.pendingReviewItems.isEmpty)
+        XCTAssertTrue(aiClient.requests.isEmpty)
     }
 
     func testConfirmingProposalCreatesSanitizedContributionPromptWithoutUploading() async throws {
@@ -777,6 +1130,32 @@ final class BudgetPalStoreTests: XCTestCase {
             updatedAt: date
         )
     }
+
+    private func approvedExpensePattern() throws -> ParserPattern {
+        let date = date("2026-05-01T00:00:00Z")
+        return try ParserPattern(
+            match: ParserPatternMatch(
+                provider: .gmail,
+                senderDomain: "market.example",
+                subjectKeywords: ["receipt"],
+                bodyKeywords: ["order total"],
+                countryCode: "PH",
+                currencyCode: "PHP"
+            ),
+            extraction: ParserPatternExtraction(
+                recordKind: .expense,
+                amountLabel: "Order total",
+                dateLabel: "Date",
+                payeeFallback: "Market",
+                categoryHint: "Groceries"
+            ),
+            source: .community,
+            approvalState: .approved,
+            confidence: 0.9,
+            createdAt: date,
+            updatedAt: date
+        )
+    }
 }
 
 private final class CapturingReminderScheduler: BillReminderScheduling {
@@ -884,5 +1263,37 @@ private final class FakeAIEmailParsingClient: AIEmailParsingClient {
     func parse(_ request: AIEmailParsingRequest) async throws -> AIEmailParsingResponse {
         requests.append(request)
         return response
+    }
+}
+
+private final class FakeAIAssistanceClient: AIAssistanceClient {
+    var recordDraft = AIRecordDraft(kind: .expense)
+    var categorySuggestion = AICategorySuggestion(categoryName: nil, confidence: 0)
+    var recurringSuggestions: [AIRecurringSuggestion] = []
+    var insightSummary = AIInsightSummary(text: "")
+
+    private(set) var recordDraftRequests: [AIRecordDraftRequest] = []
+    private(set) var categoryRequests: [AICategorySuggestionRequest] = []
+    private(set) var recurringRequests: [AIRecurringSuggestionRequest] = []
+    private(set) var insightRequests: [AIInsightSummaryRequest] = []
+
+    func draftRecord(_ request: AIRecordDraftRequest) async throws -> AIRecordDraft {
+        recordDraftRequests.append(request)
+        return recordDraft
+    }
+
+    func suggestCategory(_ request: AICategorySuggestionRequest) async throws -> AICategorySuggestion {
+        categoryRequests.append(request)
+        return categorySuggestion
+    }
+
+    func suggestRecurringRecords(_ request: AIRecurringSuggestionRequest) async throws -> [AIRecurringSuggestion] {
+        recurringRequests.append(request)
+        return recurringSuggestions
+    }
+
+    func summarizeInsight(_ request: AIInsightSummaryRequest) async throws -> AIInsightSummary {
+        insightRequests.append(request)
+        return insightSummary
     }
 }

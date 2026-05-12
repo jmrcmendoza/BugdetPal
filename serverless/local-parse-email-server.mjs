@@ -1,18 +1,25 @@
 import http from "node:http";
 import parseEmail from "../api/parse-email.mjs";
+import aiAssist from "../api/ai-assist.mjs";
 
 const port = Number(process.env.PORT || 8787);
 
 const server = http.createServer(async (req, res) => {
-  if (req.url !== "/parse-email") {
+  if (req.url === "/parse-email") {
+    await parseEmail(req, res);
+    return;
+  }
+  if (req.url === "/ai-assist") {
+    await aiAssist(req, res);
+    return;
+  }
+  {
     res.statusCode = 404;
     res.end(JSON.stringify({ error: "not_found" }));
     return;
   }
-
-  await parseEmail(req, res);
 });
 
 server.listen(port, () => {
-  console.log(`BudgetPal parse-email endpoint listening on http://localhost:${port}/parse-email`);
+  console.log(`BudgetPal AI endpoints listening on http://localhost:${port}`);
 });

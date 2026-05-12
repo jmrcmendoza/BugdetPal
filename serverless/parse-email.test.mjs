@@ -34,17 +34,17 @@ test("parse-email calls Responses API and returns Swift-compatible JSON", async 
             {
               type: "output_text",
               text: JSON.stringify({
-                kind: "expense",
-                amount: { amount: 42.5, currencyCode: "USD" },
-                occurredAt: "2026-05-10T12:00:00Z",
-                dueDate: null,
-                merchantOrPayee: "Market",
-                categoryHint: "Groceries",
-                paymentState: { state: "paid", paidOn: "2026-05-10T12:00:00Z" },
-                billAmountType: null,
-                billSpendingTreatment: null,
+                kind: "bill",
+                amount: { amount: 1420.5, currencyCode: "PHP" },
+                occurredAt: null,
+                dueDate: "2026-05-20T00:00:00Z",
+                merchantOrPayee: "BPI Credit Card",
+                categoryHint: "Credit Card",
+                paymentState: { state: "unpaid", paidOn: null },
+                billAmountType: "variableEstimate",
+                billSpendingTreatment: "expensesTrackedSeparately",
                 confidence: { score: 0.82, reasons: ["amount", "merchant"] },
-                evidenceReasons: ["receipt_like_email"]
+                evidenceReasons: ["statement_like_email"]
               })
             }
           ]
@@ -58,17 +58,17 @@ test("parse-email calls Responses API and returns Swift-compatible JSON", async 
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(JSON.parse(res.body), {
-    kind: "expense",
-    amount: { amount: 42.5, currencyCode: "USD" },
-    occurredAt: "2026-05-10T12:00:00Z",
-    dueDate: null,
-    merchantOrPayee: "Market",
-    categoryHint: "Groceries",
-    paymentState: { paid: { on: "2026-05-10T12:00:00Z" } },
-    billAmountType: null,
-    billSpendingTreatment: null,
+    kind: "bill",
+    amount: { amount: 1420.5, currencyCode: "PHP" },
+    occurredAt: null,
+    dueDate: "2026-05-20T00:00:00Z",
+    merchantOrPayee: "BPI Credit Card",
+    categoryHint: "Credit Card",
+    paymentState: { unpaid: {} },
+    billAmountType: "variableEstimate",
+    billSpendingTreatment: "expensesTrackedSeparately",
     confidence: { score: 0.82, reasons: ["amount", "merchant"] },
-    evidenceReasons: ["receipt_like_email"]
+    evidenceReasons: ["statement_like_email"]
   });
 
   globalThis.fetch = originalFetch;
@@ -86,10 +86,16 @@ function createRequest() {
         internalDate: "2026-05-10T12:00:00Z"
       },
       senderDomain: "example.com",
-      subjectExcerpt: "Receipt",
-      snippetExcerpt: "Paid 42.50",
-      bodyExcerpt: "Receipt from Market for USD 42.50.",
-      deterministicKindHint: "expense",
+      subjectExcerpt: "BPI Credit Card statement",
+      snippetExcerpt: "Statement available",
+      bodyExcerpt: "Your BPI Credit Card statement balance is PHP 1,420.50.",
+      deterministicKindHint: "bill",
+      matchedBillContext: {
+        billID: "A8DC8CA7-4437-407F-B7D9-3E8F5B35DCEB",
+        name: "BPI Credit Card",
+        currencyCode: "PHP",
+        spendingTreatment: "expensesTrackedSeparately"
+      },
       createdAt: "2026-05-10T12:00:00Z"
     }
   };

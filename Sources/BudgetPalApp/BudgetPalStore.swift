@@ -224,6 +224,7 @@ final class BudgetPalStore: ObservableObject {
     private let gmailClient: any GmailClient
     private let sharedPatternService: any SharedPatternService
     private let aiParsingClient: any AIEmailParsingClient
+    private let aiAssistanceClient: any AIAssistanceClient
     private let sessionDuration: TimeInterval
 
     init(
@@ -236,6 +237,7 @@ final class BudgetPalStore: ObservableObject {
         gmailClient: any GmailClient = GmailAPIClient(),
         sharedPatternService: any SharedPatternService = HTTPSharedPatternService(baseURL: nil),
         aiParsingClient: any AIEmailParsingClient = HTTPAIEmailParsingClient(endpointURL: BudgetPalConfiguration.aiParsingEndpointURL),
+        aiAssistanceClient: any AIAssistanceClient = HTTPAIAssistanceClient(endpointURL: BudgetPalConfiguration.aiAssistanceEndpointURL),
         sessionDuration: TimeInterval = 30 * 24 * 60 * 60
     ) {
         self.explicitStorageURL = storageURL
@@ -247,6 +249,7 @@ final class BudgetPalStore: ObservableObject {
         self.gmailClient = gmailClient
         self.sharedPatternService = sharedPatternService
         self.aiParsingClient = aiParsingClient
+        self.aiAssistanceClient = aiAssistanceClient
         self.sessionDuration = sessionDuration
         self.state = BudgetPalLocalState.empty()
         encoder = JSONEncoder()
@@ -287,6 +290,10 @@ final class BudgetPalStore: ObservableObject {
 
     var configuredAIParsingEndpointURL: URL? {
         (aiParsingClient as? HTTPAIEmailParsingClient)?.endpointURL
+    }
+
+    var configuredAIAssistanceEndpointURL: URL? {
+        (aiAssistanceClient as? HTTPAIAssistanceClient)?.endpointURL
     }
 
     var temporaryGmailLastSyncCheckpoint: Date {
@@ -571,6 +578,134 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
+    func draftRecordFromText(_ text: String, preferredKind: ProposedRecordKind?) async -> AIRecordDraft? {
+        guard state.aiParsingSettings.isEnabled else {
+            lastError = "Enable OpenAI automations before using AI assistance."
+            return nil
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        do {
+            let categories: [BudgetCategory]
+            switch preferredKind {
+            case .bill:
+                categories = billCategories
+            case .expense:
+                categories = expenseCategories
+            default:
+                categories = state.categories
+            }
+            let draft = try await aiAssistanceClient.draftRecord(AIRecordDraftRequest(
+                text: trimmed,
+                preferredKind: preferredKind,
+                currencyCode: homeCurrencyCode,
+                categoryNames: categories.map(\.name)
+            ))
+            lastError = nil
+            return sanitizedDraft(draft, referenceDate: Date())
+        } catch {
+            lastError = "Could not draft record with AI."
+            return nil
+        }
+    }
+
+    private func sanitizedDraft(_ draft: AIRecordDraft, referenceDate: Date) -> AIRecordDraft {
+        var sanitized = draft
+        if let draftDate = draft.date,
+           !isReasonableAIDraftDate(draftDate, kind: draft.kind, referenceDate: referenceDate) {
+            sanitized.date = nil
+        }
+        if sanitized.kind == .bill, sanitized.amount != nil {
+            sanitized.billAmountType = .fixed
+            sanitized.billSpendingTreatment = .countsAsBill
+        }
+        return sanitized
+    }
+
+    private func isReasonableAIDraftDate(_ date: Date, kind: ProposedRecordKind, referenceDate: Date) -> Bool {
+        let calendar = Calendar.current
+        switch kind {
+        case .bill:
+            let currentMonthStart = calendar.date(
+                from: calendar.dateComponents([.year, .month], from: referenceDate)
+            ) ?? referenceDate
+            let latestDueDate = calendar.date(byAdding: .month, value: 18, to: currentMonthStart) ?? referenceDate
+            return date >= currentMonthStart && date <= latestDueDate
+        case .income, .expense:
+            let earliest = calendar.date(byAdding: .year, value: -2, to: referenceDate) ?? referenceDate
+            let latest = calendar.date(byAdding: .year, value: 1, to: referenceDate) ?? referenceDate
+            return date >= earliest && date <= latest
+        case .payment, .refund:
+            return false
+        }
+    }
+
+    func suggestExpenseCategory(name: String, amountText: String, currencyCode: String) async -> UUID? {
+        guard state.aiParsingSettings.isEnabled else {
+            lastError = "Enable OpenAI automations before using AI assistance."
+            return nil
+        }
+        do {
+            let amount = Decimal(string: amountText).flatMap { value in
+                value > 0 ? Money(amount: value, currencyCode: currencyCode) : nil
+            }
+            let suggestion = try await aiAssistanceClient.suggestCategory(AICategorySuggestionRequest(
+                expenseName: name,
+                amount: amount,
+                categoryNames: expenseCategories.map(\.name)
+            ))
+            guard let categoryName = suggestion.categoryName,
+                  let category = expenseCategories.first(where: { $0.name.caseInsensitiveCompare(categoryName) == .orderedSame }) else {
+                return nil
+            }
+            lastError = nil
+            return category.id
+        } catch {
+            lastError = "Could not suggest an expense category."
+            return nil
+        }
+    }
+
+    func recurringSuggestionsFromTrustedRecords() async -> [AIRecurringSuggestion] {
+        guard state.aiParsingSettings.isEnabled else {
+            lastError = "Enable OpenAI automations before using AI assistance."
+            return []
+        }
+        let summaries =
+            state.income.map { AITrustedRecordSummary(id: $0.id, kind: .income, name: $0.name, amount: $0.amount, date: $0.receivedDate) } +
+            state.bills.map { AITrustedRecordSummary(id: $0.id, kind: .bill, name: $0.name, amount: $0.amount, date: $0.dueDate) } +
+            state.expenses.map { AITrustedRecordSummary(id: $0.id, kind: .expense, name: $0.name, amount: $0.amount, date: $0.spentAt) }
+        do {
+            let suggestions = try await aiAssistanceClient.suggestRecurringRecords(AIRecurringSuggestionRequest(records: summaries))
+            lastError = nil
+            return suggestions
+        } catch {
+            lastError = "Could not suggest recurring records."
+            return []
+        }
+    }
+
+    func summarizeInsightWithAI(_ insight: BudgetInsight) async -> AIInsightSummary? {
+        guard state.aiParsingSettings.isEnabled else {
+            lastError = "Enable OpenAI automations before using AI assistance."
+            return nil
+        }
+        do {
+            let summary = try await aiAssistanceClient.summarizeInsight(AIInsightSummaryRequest(
+                title: insight.title,
+                summary: insight.summary,
+                explanation: insight.detail.explanation,
+                calculationInputs: insight.detail.calculationInputs,
+                sourceRecordNames: insight.detail.sourceRecords.map(\.displayName)
+            ))
+            lastError = nil
+            return summary
+        } catch {
+            lastError = "Could not explain this insight with AI."
+            return nil
+        }
+    }
+
     func addCategory(name: String, kind: CategoryKind) {
         do {
             state.categories.append(try BudgetCategory(name: name, kind: kind))
@@ -700,9 +835,7 @@ final class BudgetPalStore: ObservableObject {
             let pipeline = DeterministicEmailSyncPipeline(
                 gmailClient: gmailClient,
                 discoveryService: KeywordFinanceEmailDiscoveryService(),
-                parserPatterns: state.approvedPatternCache,
-                aiParsingSettings: state.aiParsingSettings,
-                aiParsingClient: aiParsingClient
+                parserPatterns: state.approvedPatternCache
             )
             let report = try await pipeline.scanWithReport(boundary: temporaryGmailSyncBoundary)
             let proposals = report.proposals
@@ -715,12 +848,14 @@ final class BudgetPalStore: ObservableObject {
                 } else if report.includedCandidates == 0 {
                     lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; none matched finance keywords."
                 } else if report.skippedMissingAmount > 0 {
-                    lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; \(report.includedCandidates) looked financial, but \(report.skippedMissingAmount) had no amount."
+                    lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; bill-like matches were missing an amount in the email body."
+                } else if report.skippedNonBill > 0 {
+                    lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; non-bill matches were ignored."
                 } else {
-                    lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; no new proposals."
+                    lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; no new bill proposals."
                 }
             } else {
-                lastGmailSyncStatus = "Found \(proposals.count) proposed record\(proposals.count == 1 ? "" : "s") from \(report.fetchedMessages) Gmail message\(report.fetchedMessages == 1 ? "" : "s")."
+                lastGmailSyncStatus = "Found \(proposals.count) proposed bill\(proposals.count == 1 ? "" : "s") from \(report.fetchedMessages) Gmail message\(report.fetchedMessages == 1 ? "" : "s")."
                 lastError = nil
             }
             save()
@@ -822,7 +957,7 @@ final class BudgetPalStore: ObservableObject {
     func setOpenAIAutomationsEnabled(_ enabled: Bool) {
         state.aiParsingSettings.isEnabled = enabled
         state.aiParsingSettings.userConsentedAt = enabled ? Date() : nil
-        state.aiParsingSettings.endpointURL = enabled ? BudgetPalConfiguration.aiParsingEndpointURL : nil
+        state.aiParsingSettings.endpointURL = enabled ? BudgetPalConfiguration.aiAssistanceEndpointURL : nil
         do {
             state.preferences = try BudgetPreferences(
                 cadence: state.preferences.cadence,

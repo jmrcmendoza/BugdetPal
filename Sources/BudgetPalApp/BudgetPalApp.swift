@@ -68,20 +68,7 @@ private struct RootView: View {
             } else if !store.isUnlocked {
                 LockView()
             } else {
-                TabView(selection: $selectedTab) {
-                    DashboardView()
-                        .tag(RootTab.dashboard)
-
-                    RecordsView()
-                        .tag(RootTab.records)
-
-                    ReviewInboxView()
-                        .tag(RootTab.inbox)
-
-                    SettingsView()
-                        .tag(RootTab.settings)
-                }
-                .budgetPalHiddenTabBar()
+                selectedContent
                 .safeAreaInset(edge: .bottom) {
                     FloatingFooter(
                         selectedTab: $selectedTab,
@@ -117,6 +104,20 @@ private struct RootView: View {
     }
 
     @ViewBuilder
+    private var selectedContent: some View {
+        switch selectedTab {
+        case .dashboard:
+            DashboardView()
+        case .records:
+            RecordsView()
+        case .inbox:
+            ReviewInboxView()
+        case .settings:
+            SettingsView()
+        }
+    }
+
+    @ViewBuilder
     private func quickActionView(_ sheet: RecordSheet) -> some View {
         switch sheet {
         case let .income(record):
@@ -128,17 +129,6 @@ private struct RootView: View {
         case .category:
             CategoryFormView()
         }
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func budgetPalHiddenTabBar() -> some View {
-        #if os(iOS)
-        self.toolbar(.hidden, for: .tabBar)
-        #else
-        self
-        #endif
     }
 }
 
@@ -176,13 +166,15 @@ private struct FloatingFooter: View {
     }
 
     private func footerButton(_ tab: RootTab) -> some View {
-        Button {
+        let isSelected = selectedTab == tab
+
+        return Button {
             selectedTab = tab
         } label: {
             VStack(spacing: 4) {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: tab.systemImage)
-                        .font(.system(size: 19, weight: selectedTab == tab ? .semibold : .regular))
+                        .font(.system(size: 19, weight: isSelected ? .semibold : .regular))
                     if tab == .inbox && pendingReviewCount > 0 {
                         Text("\(min(pendingReviewCount, 99))")
                             .font(.caption2.weight(.bold))
@@ -198,9 +190,15 @@ private struct FloatingFooter: View {
                     .font(.caption2)
                     .lineLimit(1)
             }
-            .foregroundStyle(selectedTab == tab ? .primary : .secondary)
+            .foregroundStyle(isSelected ? .primary : .secondary)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(.primary.opacity(0.1))
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -747,6 +745,8 @@ private struct SupportView: View {
 private struct InsightDetailView: View {
     @EnvironmentObject private var store: BudgetPalStore
     var insight: BudgetInsight
+    @State private var aiSummary: AIInsightSummary?
+    @State private var isSummarizing = false
 
     var body: some View {
         List {
@@ -754,6 +754,22 @@ private struct InsightDetailView: View {
                 Text(insight.summary)
                 Text(insight.detail.explanation)
                     .foregroundStyle(.secondary)
+            }
+            if store.state.aiParsingSettings.isEnabled {
+                Section("AI Explanation") {
+                    if let aiSummary {
+                        Text(aiSummary.text)
+                        ForEach(aiSummary.caveats, id: \.self) { caveat in
+                            Text(caveat)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Button(isSummarizing ? "Explaining..." : "Explain") {
+                        Task { await summarize() }
+                    }
+                    .disabled(isSummarizing)
+                }
             }
             Section("Inputs") {
                 ForEach(insight.detail.calculationInputs, id: \.self) { input in
@@ -777,6 +793,12 @@ private struct InsightDetailView: View {
             }
         }
         .navigationTitle(insight.title)
+    }
+
+    private func summarize() async {
+        isSummarizing = true
+        defer { isSummarizing = false }
+        aiSummary = await store.summarizeInsightWithAI(insight)
     }
 }
 
@@ -880,6 +902,8 @@ private struct IncomeFormView: View {
     @State private var currencyCode: String
     @State private var date: Date
     @State private var repeatsMonthly: Bool
+    @State private var draftText = ""
+    @State private var isDrafting = false
 
     init(income: Income? = nil) {
         self.income = income
@@ -893,6 +917,15 @@ private struct IncomeFormView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if store.state.aiParsingSettings.isEnabled && income == nil {
+                    Section("AI Assistance") {
+                        TextField("e.g. salary 50000 every month", text: $draftText)
+                        Button(isDrafting ? "Drafting..." : "Draft from text") {
+                            Task { await applyDraft() }
+                        }
+                        .disabled(isDrafting || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
                 TextField("Name", text: $name)
                 TextField("Amount", text: $amount)
                 CurrencyPicker(selection: $currencyCode)
@@ -917,6 +950,19 @@ private struct IncomeFormView: View {
         }
         dismiss()
     }
+
+    private func applyDraft() async {
+        isDrafting = true
+        defer { isDrafting = false }
+        guard let draft = await store.draftRecordFromText(draftText, preferredKind: .income) else { return }
+        if draft.kind == .income {
+            name = draft.name ?? name
+            amount = draft.amount.map { "\($0.amount)" } ?? amount
+            currencyCode = draft.amount?.currencyCode ?? currencyCode
+            date = draft.date ?? date
+            repeatsMonthly = draft.repeatsMonthly
+        }
+    }
 }
 
 private struct BillFormView: View {
@@ -933,6 +979,8 @@ private struct BillFormView: View {
     @State private var repeatsMonthly: Bool
     @State private var categoryID: UUID
     @State private var reminderEnabled: Bool
+    @State private var draftText = ""
+    @State private var isDrafting = false
 
     init(bill: Bill? = nil) {
         self.bill = bill
@@ -954,6 +1002,15 @@ private struct BillFormView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if store.state.aiParsingSettings.isEnabled && bill == nil {
+                    Section("AI Assistance") {
+                        TextField("e.g. BPI card varies due every 20th", text: $draftText)
+                        Button(isDrafting ? "Drafting..." : "Draft from text") {
+                            Task { await applyDraft() }
+                        }
+                        .disabled(isDrafting || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
                 TextField("Name", text: $name)
                 Picker("Category", selection: $categoryID) {
                     ForEach(store.billCategories) { category in
@@ -1023,6 +1080,25 @@ private struct BillFormView: View {
         }
         dismiss()
     }
+
+    private func applyDraft() async {
+        isDrafting = true
+        defer { isDrafting = false }
+        guard let draft = await store.draftRecordFromText(draftText, preferredKind: .bill) else { return }
+        if draft.kind == .bill {
+            name = draft.name ?? name
+            amount = draft.amount.map { "\($0.amount)" } ?? amount
+            currencyCode = draft.amount?.currencyCode ?? currencyCode
+            dueDate = draft.date ?? dueDate
+            repeatsMonthly = draft.repeatsMonthly
+            amountType = draft.billAmountType ?? amountType
+            spendingTreatment = draft.billSpendingTreatment ?? spendingTreatment
+            if let categoryName = draft.categoryName,
+               let category = store.billCategories.first(where: { $0.name.caseInsensitiveCompare(categoryName) == .orderedSame }) {
+                categoryID = category.id
+            }
+        }
+    }
 }
 
 private struct ExpenseFormView: View {
@@ -1034,6 +1110,9 @@ private struct ExpenseFormView: View {
     @State private var currencyCode: String
     @State private var date: Date
     @State private var categoryID: UUID
+    @State private var draftText = ""
+    @State private var isDrafting = false
+    @State private var isSuggestingCategory = false
     private var categories: [BudgetCategory]
 
     init(expense: Expense? = nil, categories: [BudgetCategory]) {
@@ -1049,6 +1128,19 @@ private struct ExpenseFormView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if store.state.aiParsingSettings.isEnabled && expense == nil {
+                    Section("AI Assistance") {
+                        TextField("e.g. groceries 850 today", text: $draftText)
+                        Button(isDrafting ? "Drafting..." : "Draft from text") {
+                            Task { await applyDraft() }
+                        }
+                        .disabled(isDrafting || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button(isSuggestingCategory ? "Suggesting..." : "Suggest category") {
+                            Task { await suggestCategory() }
+                        }
+                        .disabled(isSuggestingCategory || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
                 TextField("Name", text: $name)
                 TextField("Amount", text: $amount)
                 CurrencyPicker(selection: $currencyCode)
@@ -1076,6 +1168,30 @@ private struct ExpenseFormView: View {
             store.addExpense(name: name, amountText: amount, date: date, categoryID: categoryID, currencyCode: currencyCode)
         }
         dismiss()
+    }
+
+    private func applyDraft() async {
+        isDrafting = true
+        defer { isDrafting = false }
+        guard let draft = await store.draftRecordFromText(draftText, preferredKind: .expense) else { return }
+        if draft.kind == .expense {
+            name = draft.name ?? name
+            amount = draft.amount.map { "\($0.amount)" } ?? amount
+            currencyCode = draft.amount?.currencyCode ?? currencyCode
+            date = draft.date ?? date
+            if let categoryName = draft.categoryName,
+               let category = categories.first(where: { $0.name.caseInsensitiveCompare(categoryName) == .orderedSame }) {
+                categoryID = category.id
+            }
+        }
+    }
+
+    private func suggestCategory() async {
+        isSuggestingCategory = true
+        defer { isSuggestingCategory = false }
+        if let suggestedID = await store.suggestExpenseCategory(name: name, amountText: amount, currencyCode: currencyCode) {
+            categoryID = suggestedID
+        }
     }
 }
 

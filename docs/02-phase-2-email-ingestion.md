@@ -1,6 +1,6 @@
 # Phase 2 - Email Ingestion
 
-Gmail-first OAuth integration for discovering finance emails and proposing detected income, bill, receipt, payment, and expense records for user review before saving.
+Gmail-first OAuth integration for discovering finance emails and proposing detected bills for user review before saving.
 
 ## Phase Status
 
@@ -10,7 +10,7 @@ Owner: AI/User
 
 ## Scope
 
-Phase 2 adds Gmail ingestion only after the manual financial model is working. Outlook support remains deferred. Detected items are proposals until the user confirms them.
+Phase 2 adds Gmail ingestion only after the manual financial model is working. Outlook support remains deferred. Detected bill items are proposals until the user confirms them. Expenses remain manual-only, including cash, debit-card, shopping, delivery, and receipt records.
 
 ## Gmail-First Integration Plan
 
@@ -24,10 +24,17 @@ Phase 2 adds Gmail ingestion only after the manual financial model is working. O
 
 1. Discover candidate finance emails.
 2. Filter likely receipts, bills, payment confirmations, subscriptions, refunds, and income notifications.
-3. Parse deterministic fields such as sender, subject, amount, date, merchant/payee, bill due date, and payment state.
-4. Create proposed records with source references and confidence.
+3. Parse approved/local patterns and deterministic fields such as sender, subject, amount, payee, bill due date, and payment state.
+4. Create proposed bill records with source references and confidence.
 5. Send proposals to review queue.
 6. Save only user-confirmed records to trusted financial state.
+
+## Bill-Scoped AI Fallback
+
+- Gmail scanning may enqueue only bill proposals from deterministic/shared parser patterns.
+- AI fallback is retired for Gmail because bank statement emails and password-protected SOA attachments do not provide reliable parseable data.
+- Emails without bill amount and due date in the body are skipped instead of sent to AI.
+- User expenses are still created manually.
 
 ## Checklist
 

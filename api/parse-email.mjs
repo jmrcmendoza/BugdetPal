@@ -17,7 +17,7 @@ const responseSchema = {
     "evidenceReasons"
   ],
   properties: {
-    kind: { type: "string", enum: ["income", "bill", "expense", "payment", "refund"] },
+    kind: { type: "string", enum: ["bill"] },
     amount: {
       type: ["object", "null"],
       additionalProperties: false,
@@ -119,15 +119,17 @@ async function callResponsesAPI(model, payload) {
       model,
       store: false,
       instructions: [
-        "Extract one proposed BudgetPal financial record from a minimized email payload.",
-        "Look carefully for an exact transaction, order, invoice, statement, refund, or payment amount before returning.",
-        "For receipts with multiple line items, use the grand total/order total/total paid/amount due, never an individual item price.",
-        "Food, grocery, marketplace, delivery, and shopping receipts are expenses, even when the email uses the word bill informally.",
+        "Extract one proposed BudgetPal bill from a minimized email payload.",
+        "This endpoint is only for user-created variable bills such as credit card statements.",
+        "Use the matchedBillContext as the bill identity anchor; if the email is not related to that bill, return kind bill with null amount and low confidence.",
+        "Look carefully for an exact statement, invoice, balance, amount due, or total amount due before returning an amount.",
+        "Food, grocery, marketplace, delivery, debit-card, cash, shopping receipts, payment confirmations, refunds, and income emails must not become expenses or other record kinds.",
         "If no exact amount is present, set amount to null; the app will skip proposals without amounts.",
         "Return only fields supported by the schema.",
         "Use null when the email does not provide a value.",
         "Do not invent exact dates, payees, or amounts.",
         "Clean merchantOrPayee to the business name only; remove email handles, angle-bracket contacts, and addresses.",
+        "Set billAmountType to variableEstimate and prefer billSpendingTreatment from matchedBillContext.",
         "Prefer lower confidence when fields are inferred or ambiguous."
       ].join(" "),
       input: JSON.stringify({
@@ -136,6 +138,7 @@ async function callResponsesAPI(model, payload) {
         snippetExcerpt: payload.snippetExcerpt ?? null,
         bodyExcerpt: payload.bodyExcerpt,
         deterministicKindHint: payload.deterministicKindHint ?? null,
+        matchedBillContext: payload.matchedBillContext ?? null,
         source: {
           provider: payload.source?.provider ?? null,
           messageID: payload.source?.messageID ?? null,
@@ -184,6 +187,10 @@ function extractOutputText(body) {
 }
 
 function normalizeForSwift(parsed) {
+  if (parsed.kind !== "bill") {
+    throw new Error("non_bill_ai_result");
+  }
+
   const confidence = parsed.confidence || {};
   if (typeof confidence.score !== "number" || confidence.score < 0 || confidence.score > 1) {
     throw new Error("invalid_confidence");
@@ -238,6 +245,9 @@ function validatePayload(payload) {
   }
   if (!payload.source || typeof payload.source !== "object") {
     throw new Error("missing_source");
+  }
+  if (!payload.matchedBillContext || typeof payload.matchedBillContext !== "object") {
+    throw new Error("missing_matched_bill_context");
   }
   if (typeof payload.bodyExcerpt !== "string" || payload.bodyExcerpt.trim().length === 0) {
     throw new Error("missing_body_excerpt");

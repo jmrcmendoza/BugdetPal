@@ -1,16 +1,16 @@
-# Phase 3 - AI Parsing And Rules
+# Phase 3 - AI Assistance And Rules
 
-AI-assisted extraction for messy finance emails. Deterministic parser rules remain the source of truth, and AI suggestions become trusted only after user confirmation and rule-backed validation.
+Opt-in AI assistance for user-initiated drafts, category suggestions, recurrence suggestions, and explanations over trusted BudgetPal data. Deterministic parser rules remain the email source of truth.
 
 ## Phase Status
 
-Status: AI boundary contracts implemented; Vercel deployment config added; live deployment pending
+Status: AI assistance boundary implemented; Vercel deployment config added; live deployment pending
 Last Updated: 2026-05-12
 Owner: AI/User
 
 ## Scope
 
-Phase 3 improves extraction quality for inconsistent emails, unusual merchants, ambiguous payment states, and messy receipts. AI may suggest fields or parser rules, but confirmed structured records remain the trusted financial state.
+Phase 3 uses AI only when the user explicitly asks for help. AI may draft income, bill, or expense form fields from natural language, suggest an existing expense category, suggest possible recurring records from trusted records, or explain deterministic insights. It must never save records, change Safe to Spend, parse Gmail, read password-protected attachments, or create financial state without user action.
 
 ## Rule Ownership
 
@@ -23,14 +23,21 @@ OpenAI API keys must only be configured as deployment or local environment secre
 Endpoint configuration:
 
 - Run contract tests with `npm run test:serverless`.
-- Run the local endpoint with `npm run dev:parse-email`; it listens at `http://localhost:8787/parse-email` and reads `.env` via Node's `--env-file` support.
-- Debug app builds default to `http://127.0.0.1:8787/parse-email`.
-- Release app builds default to the Vercel endpoint `https://budgetpal.vercel.app/api/parse-email`, unless overridden by the `BudgetPalAIParsingEndpointURL` Info.plist value.
-- In Vercel, set `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, and `OPENAI_FALLBACK_MODEL` in project environment settings before enabling production AI parsing.
+- Run the local endpoint with `npm run dev:parse-email`; it listens at `http://localhost:8787/ai-assist` and `http://localhost:8787/parse-email` for compatibility, and reads `.env` via Node's `--env-file` support.
+- Debug app builds default AI assistance to `http://127.0.0.1:8787/ai-assist`.
+- Release app builds default AI assistance to `https://budgetpal.vercel.app/api/ai-assist`, unless overridden by the `BudgetPalAIParsingEndpointURL` Info.plist value.
+- In Vercel, set `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, and `OPENAI_FALLBACK_MODEL` in project environment settings before enabling production AI assistance.
 
 ## Pattern Learning
 
-When a user confirms or edits an AI-assisted proposal, the app may learn a pattern for similar future emails. Learning must be explainable, reversible where practical, and protected by regression fixtures.
+Pattern learning remains tied to user-confirmed parser proposals from deterministic/shared email patterns. AI-generated drafts do not create shared parser patterns.
+
+## AI Assistance Boundary
+
+- The existing OpenAI automations toggle is the master opt-in for all AI actions.
+- AI actions are user-initiated from forms or insight details; Gmail sync does not call AI.
+- AI outputs are drafts, suggestions, or explanations only. They do not save, confirm, or mutate trusted state.
+- AI requests may include user-entered text, existing category names, trusted record summaries, or deterministic insight payloads. They must not include OAuth tokens, raw Gmail content, password-protected attachments, account numbers, or credential material.
 
 ## Phase 2 Dependency Check
 
@@ -53,10 +60,10 @@ Phase 3 work should stay inside the `BudgetPalCore` parser/review boundary until
 
 ## Checklist
 
-- [x] Define AI parsing boundary
-  - Context: AI should assist messy extraction without becoming the trusted accounting engine.
-  - Done when: Documentation and code boundaries show what data AI may receive, what it may return, and which deterministic validation must run before review.
-  - Notes: Added `AIEmailParsingRequest`, `AIEmailParsingResponse`, `AIEmailParsingClient`, `AIEmailParsingSettings`, and `OpenAIEmailParsingConfiguration` in `Sources/BudgetPalCore/IntegrationServiceModels.swift`. The boundary requires a serverless `/parse-email` endpoint and converts responses back into `ProposedFinancialRecord`.
+- [x] Define AI assistance boundary
+  - Context: AI should help users draft or understand records without becoming the trusted accounting engine.
+  - Done when: Documentation and code boundaries show what data AI may receive, what it may return, and which user action is required before changes.
+  - Notes: Added `AIRecordDraft`, `AICategorySuggestion`, `AIRecurringSuggestion`, `AIInsightSummary`, and `AIAssistanceClient` contracts in `Sources/BudgetPalCore/IntegrationServiceModels.swift`. The active serverless boundary is `/ai-assist`.
 
 - [x] Add confidence scoring model
   - Context: Users need to know which extracted records are reliable and which need careful review.
@@ -68,10 +75,10 @@ Phase 3 work should stay inside the `BudgetPalCore` parser/review boundary until
   - Done when: The review queue highlights low-confidence items, missing fields, and conflicts without saving them automatically.
   - Notes: Phase 2 review queue now flags low confidence, missing fields, and duplicates in `ReviewAttentionFlag`; AI-specific review reasons still need implementation.
 
-- [ ] Add AI-assisted extraction path
-  - Context: Messy emails may not fit deterministic parser rules.
-  - Done when: Selected candidate emails can be sent through an AI extraction boundary that returns proposed fields for review with source metadata and confidence.
-  - Notes: Added a serverless `api/parse-email.mjs` endpoint scaffold that calls the OpenAI Responses API with strict structured output and returns the app's `AIEmailParsingResponse` JSON shape. App/provider wiring still needs to call this endpoint from review flows.
+- [x] Add AI-assisted draft and explanation paths
+  - Context: Users may benefit from natural-language drafts, category suggestions, recurrence suggestions, and plain-language insight explanations.
+  - Done when: User-initiated actions can call `/ai-assist` and return drafts/suggestions without saving financial state.
+  - Notes: Added `api/ai-assist.mjs`, local dev routing, Swift `HTTPAIAssistanceClient`, store methods, and form/insight entry points. Gmail sync no longer calls AI.
 
 - [x] Validate AI output against deterministic rules
   - Context: AI output must not bypass field validation, duplicate checks, or trusted-state rules.
@@ -81,7 +88,7 @@ Phase 3 work should stay inside the `BudgetPalCore` parser/review boundary until
 - [ ] Implement user-confirmed pattern learning
   - Context: User corrections should improve future extraction for similar senders or templates.
   - Done when: Confirmed edits can create or update reviewable parser patterns without changing historical trusted records unexpectedly.
-  - Notes: Review queue confirmation exists; learned pattern storage and reviewable configuration still need design and implementation.
+  - Notes: Review queue confirmation exists. Pattern learning should remain tied to parser-confirmed email proposals, not AI record drafts.
 
 - [ ] Build rule creation workflow
   - Context: Durable AI suggestions should become explicit rules when they prove useful.

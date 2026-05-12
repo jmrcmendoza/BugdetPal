@@ -580,8 +580,6 @@ struct DeterministicEmailSyncPipeline: EmailSyncService {
     var gmailClient: GmailClient
     var discoveryService: EmailDiscoveryService
     var parserPatterns: [ParserPattern] = []
-    var aiParsingSettings = AIEmailParsingSettings()
-    var aiParsingClient: AIEmailParsingClient = HTTPAIEmailParsingClient(endpointURL: nil)
 
     func scan(boundary: EmailSyncBoundary) async throws -> [ProposedFinancialRecord] {
         try await scanWithReport(boundary: boundary).proposals
@@ -593,6 +591,7 @@ struct DeterministicEmailSyncPipeline: EmailSyncService {
         var includedCandidates = 0
         var ignoredCandidates = 0
         var skippedMissingAmount = 0
+        var skippedNonBill = 0
         for envelope in envelopes {
             switch discoveryService.classify(envelope.candidate) {
             case .included:
@@ -601,19 +600,22 @@ struct DeterministicEmailSyncPipeline: EmailSyncService {
                     patterns: parserPatterns,
                     candidate: envelope.candidate,
                     content: envelope.content
-                ), isReviewable(patternProposal) {
-                    proposals.append(patternProposal)
+                ) {
+                    if isReviewableBill(patternProposal) {
+                        proposals.append(patternProposal)
+                    } else {
+                        skippedNonBill += 1
+                    }
                 } else {
                     let deterministic = try DeterministicEmailParser.parse(
                         candidate: envelope.candidate,
                         content: envelope.content
                     )
-                    if shouldUseAI(for: deterministic),
-                       let aiProposal = try await aiProposal(for: envelope, deterministic: deterministic) {
-                        proposals.append(aiProposal)
-                    } else if isReviewable(deterministic) {
+                    if isReviewableBill(deterministic) {
                         proposals.append(deterministic)
-                    } else {
+                    } else if deterministic.kind != .bill {
+                        skippedNonBill += 1
+                    } else if deterministic.amount == nil {
                         skippedMissingAmount += 1
                     }
                 }
@@ -627,33 +629,14 @@ struct DeterministicEmailSyncPipeline: EmailSyncService {
             includedCandidates: includedCandidates,
             ignoredCandidates: ignoredCandidates,
             skippedMissingAmount: skippedMissingAmount,
+            skippedNonBill: skippedNonBill,
             proposedRecords: proposals.count,
             proposals: proposals
         )
     }
 
-    private func shouldUseAI(for proposal: ProposedFinancialRecord) -> Bool {
-        aiParsingSettings.isEnabled && (proposal.amount == nil || proposal.confidence.score < 0.7)
-    }
-
-    private func isReviewable(_ proposal: ProposedFinancialRecord) -> Bool {
-        proposal.amount != nil
-    }
-
-    private func aiProposal(
-        for envelope: GmailMessageEnvelope,
-        deterministic: ProposedFinancialRecord
-    ) async throws -> ProposedFinancialRecord? {
-        let response = try await aiParsingClient.parse(AIEmailParsingRequest(
-            source: envelope.candidate.source,
-            senderDomain: envelope.candidate.source.senderDomain,
-            subjectExcerpt: envelope.candidate.subject,
-            snippetExcerpt: envelope.candidate.snippet,
-            bodyExcerpt: envelope.content.bodyText,
-            deterministicKindHint: deterministic.kind
-        ))
-        let proposal = try response.proposedRecord(source: envelope.candidate.source)
-        return isReviewable(proposal) ? proposal : nil
+    private func isReviewableBill(_ proposal: ProposedFinancialRecord) -> Bool {
+        proposal.kind == .bill && proposal.amount != nil
     }
 }
 
@@ -662,6 +645,7 @@ struct EmailSyncScanReport: Equatable {
     var includedCandidates: Int
     var ignoredCandidates: Int
     var skippedMissingAmount: Int
+    var skippedNonBill: Int
     var proposedRecords: Int
     var proposals: [ProposedFinancialRecord]
 }
@@ -690,6 +674,57 @@ struct HTTPAIEmailParsingClient: AIEmailParsingClient {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(AIEmailParsingResponse.self, from: data)
+    }
+}
+
+struct HTTPAIAssistanceClient: AIAssistanceClient {
+    private struct Envelope<Payload: Encodable>: Encodable {
+        var task: AIAssistanceTask
+        var payload: Payload
+    }
+
+    var endpointURL: URL?
+    var session: URLSession = .shared
+
+    func draftRecord(_ request: AIRecordDraftRequest) async throws -> AIRecordDraft {
+        try await send(task: .recordDraft, payload: request)
+    }
+
+    func suggestCategory(_ request: AICategorySuggestionRequest) async throws -> AICategorySuggestion {
+        try await send(task: .categorySuggestion, payload: request)
+    }
+
+    func suggestRecurringRecords(_ request: AIRecurringSuggestionRequest) async throws -> [AIRecurringSuggestion] {
+        try await send(task: .recurringSuggestion, payload: request)
+    }
+
+    func summarizeInsight(_ request: AIInsightSummaryRequest) async throws -> AIInsightSummary {
+        try await send(task: .insightSummary, payload: request)
+    }
+
+    private func send<Request: Encodable, Response: Decodable>(
+        task: AIAssistanceTask,
+        payload: Request
+    ) async throws -> Response {
+        guard let endpointURL else {
+            throw BudgetPalServiceError.missingAIEndpoint
+        }
+
+        var urlRequest = URLRequest(url: endpointURL)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        urlRequest.httpBody = try encoder.encode(Envelope(task: task, payload: payload))
+
+        let (data, response) = try await session.data(for: urlRequest)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else {
+            throw BudgetPalServiceError.invalidHTTPResponse
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(Response.self, from: data)
     }
 }
 
