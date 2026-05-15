@@ -176,6 +176,37 @@ final class EmailIngestionModelsTests: XCTestCase {
         )
     }
 
+    func testMerchantWatchlistEntryNormalizesDomainAndDefaultsAllowedKinds() throws {
+        let categoryID = UUID()
+        let entry = try MerchantWatchlistEntry(
+            senderDomain: "https://www.SteamPowered.com/",
+            defaultCategoryID: categoryID
+        )
+
+        XCTAssertEqual(entry.senderDomain, "steampowered.com")
+        XCTAssertEqual(entry.displayName, "steampowered.com")
+        XCTAssertEqual(entry.defaultCategoryID, categoryID)
+        XCTAssertEqual(entry.allowedRecordKinds, [.bill, .expense])
+        XCTAssertTrue(entry.isEnabled)
+    }
+
+    func testMerchantWatchlistRejectsUnsafeDomainsAndUnsupportedKinds() throws {
+        XCTAssertThrowsError(try MerchantWatchlistEntry(
+            senderDomain: "receipts@steampowered.com",
+            defaultCategoryID: UUID()
+        )) { error in
+            XCTAssertEqual(error as? EmailIngestionValidationError, .invalidMerchantWatchlistEntry)
+        }
+
+        XCTAssertThrowsError(try MerchantWatchlistEntry(
+            senderDomain: "steampowered.com",
+            defaultCategoryID: UUID(),
+            allowedRecordKinds: [.income]
+        )) { error in
+            XCTAssertEqual(error as? EmailIngestionValidationError, .invalidMerchantWatchlistEntry)
+        }
+    }
+
     private func proposal(
         source: EmailMessageSourceReference,
         amount: Money,

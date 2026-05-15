@@ -656,6 +656,9 @@ private struct SettingsView: View {
                     StatRow(title: "Status", value: gmailStatus)
                     StatRow(title: "Client", value: "Configured")
                     StatRow(title: "Bundle", value: BudgetPalConfiguration.bundleIdentifier)
+                    NavigationLink("Watched Merchants") {
+                        WatchedMerchantsView()
+                    }
                     Button("Connect Gmail") {
                         Task {
                             await store.connectGmail()
@@ -723,6 +726,130 @@ private struct SettingsView: View {
             return "Locked"
         }
         return date.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+private struct WatchedMerchantsView: View {
+    @EnvironmentObject private var store: BudgetPalStore
+    @State private var showingAdd = false
+
+    var body: some View {
+        List {
+            if store.state.merchantWatchlist.isEmpty {
+                Text("No watched merchants.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(store.state.merchantWatchlist) { entry in
+                    NavigationLink {
+                        MerchantWatchlistFormView(entry: entry)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(entry.displayName)
+                            Text(entry.senderDomain)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .onDelete(perform: store.deleteMerchantWatchlistEntries)
+            }
+        }
+        .navigationTitle("Watched Merchants")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Add") {
+                    showingAdd = true
+                }
+            }
+        }
+        .sheet(isPresented: $showingAdd) {
+            MerchantWatchlistFormView(entry: nil)
+                .environmentObject(store)
+        }
+    }
+}
+
+private struct MerchantWatchlistFormView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: BudgetPalStore
+    var entry: MerchantWatchlistEntry?
+
+    @State private var senderDomain: String
+    @State private var displayName: String
+    @State private var defaultCategoryID: UUID
+    @State private var allowExpenses: Bool
+    @State private var allowBills: Bool
+    @State private var isEnabled: Bool
+
+    init(entry: MerchantWatchlistEntry?) {
+        self.entry = entry
+        _senderDomain = State(initialValue: entry?.senderDomain ?? "")
+        _displayName = State(initialValue: entry?.displayName ?? "")
+        _defaultCategoryID = State(initialValue: entry?.defaultCategoryID ?? UUID())
+        _allowExpenses = State(initialValue: entry?.allowedRecordKinds.contains(.expense) ?? true)
+        _allowBills = State(initialValue: entry?.allowedRecordKinds.contains(.bill) ?? true)
+        _isEnabled = State(initialValue: entry?.isEnabled ?? true)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Merchant") {
+                    TextField("steampowered.com", text: $senderDomain)
+                        .autocorrectionDisabled()
+                    TextField("Display name", text: $displayName)
+                    Toggle("Enabled", isOn: $isEnabled)
+                }
+
+                Section("Defaults") {
+                    Picker("Category", selection: $defaultCategoryID) {
+                        ForEach(store.expenseCategories) { category in
+                            Text(category.name).tag(category.id)
+                        }
+                    }
+                    Toggle("Create expenses", isOn: $allowExpenses)
+                    Toggle("Create bills", isOn: $allowBills)
+                }
+            }
+            .navigationTitle(entry == nil ? "Add Merchant" : "Edit Merchant")
+            .toolbar { formToolbar(save: save, cancel: { dismiss() }) }
+            .onAppear {
+                if entry == nil || !store.expenseCategories.contains(where: { $0.id == defaultCategoryID }) {
+                    defaultCategoryID = store.expenseCategories.first?.id ?? defaultCategoryID
+                }
+            }
+        }
+    }
+
+    private var allowedKinds: [ProposedRecordKind] {
+        var kinds: [ProposedRecordKind] = []
+        if allowExpenses { kinds.append(.expense) }
+        if allowBills { kinds.append(.bill) }
+        return kinds
+    }
+
+    private func save() {
+        if let entry {
+            store.updateMerchantWatchlistEntry(
+                id: entry.id,
+                senderDomain: senderDomain,
+                displayName: displayName,
+                defaultCategoryID: defaultCategoryID,
+                allowedRecordKinds: allowedKinds,
+                isEnabled: isEnabled
+            )
+        } else {
+            store.addMerchantWatchlistEntry(
+                senderDomain: senderDomain,
+                displayName: displayName,
+                defaultCategoryID: defaultCategoryID,
+                allowedRecordKinds: allowedKinds,
+                isEnabled: isEnabled
+            )
+        }
+        if store.lastError == nil {
+            dismiss()
+        }
     }
 }
 

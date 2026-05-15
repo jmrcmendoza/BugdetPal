@@ -3,6 +3,7 @@ import { beforeEach, test } from "node:test";
 import patterns, { resetPatternStore } from "../api/patterns.mjs";
 
 beforeEach(() => {
+  process.env.PATTERN_ADMIN_TOKEN = "test-admin-token";
   resetPatternStore();
 });
 
@@ -27,10 +28,10 @@ test("fetch returns only approved patterns for provider and country", async () =
       }
     }
   }));
-  await patterns(createRequest("POST", `/patterns/${submitted.id}/approve`), createResponse());
+  await patterns(createRequest("POST", `/patterns/${submitted.id}/approve`, undefined, adminHeaders()), createResponse());
 
   const res = createResponse();
-  await patterns(createRequest("GET", "/patterns?provider=gmail&country=PH"), res);
+  await patterns(createRequest("GET", "/api/patterns?provider=gmail&country=PH"), res);
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(JSON.parse(res.body).map((pattern) => pattern.id), [submitted.id]);
@@ -46,15 +47,31 @@ test("admin approve and reject change distribution state", async () => {
   }));
 
   const approveRes = createResponse();
-  await patterns(createRequest("POST", `/patterns/${approved.id}/approve`), approveRes);
+  await patterns(createRequest("POST", `/patterns/${approved.id}/approve`, undefined, adminHeaders()), approveRes);
   const rejectRes = createResponse();
-  await patterns(createRequest("POST", `/patterns/${rejected.id}/reject`), rejectRes);
+  await patterns(createRequest("POST", `/patterns/${rejected.id}/reject`, undefined, adminHeaders()), rejectRes);
   const fetchRes = createResponse();
   await patterns(createRequest("GET", "/patterns?provider=gmail&country=PH"), fetchRes);
 
   assert.equal(JSON.parse(approveRes.body).approvalState, "approved");
   assert.equal(JSON.parse(rejectRes.body).approvalState, "rejected");
   assert.deepEqual(JSON.parse(fetchRes.body).map((pattern) => pattern.id), [approved.id]);
+});
+
+test("admin submission list and decisions require bearer token", async () => {
+  const submitted = await submit(validSubmission());
+  const unauthorizedList = createResponse();
+  await patterns(createRequest("GET", "/patterns/submissions?state=pending"), unauthorizedList);
+  const unauthorizedApprove = createResponse();
+  await patterns(createRequest("POST", `/patterns/${submitted.id}/approve`), unauthorizedApprove);
+
+  const authorizedList = createResponse();
+  await patterns(createRequest("GET", "/patterns/submissions?state=pending", undefined, adminHeaders()), authorizedList);
+
+  assert.equal(unauthorizedList.statusCode, 401);
+  assert.equal(unauthorizedApprove.statusCode, 401);
+  assert.equal(authorizedList.statusCode, 200);
+  assert.deepEqual(JSON.parse(authorizedList.body).map((pattern) => pattern.id), [submitted.id]);
 });
 
 test("submission validation rejects sensitive fields", async () => {
@@ -128,11 +145,18 @@ function mergePattern(pattern, overrides) {
   };
 }
 
-function createRequest(method, url, body = undefined) {
+function adminHeaders() {
+  return {
+    authorization: "Bearer test-admin-token"
+  };
+}
+
+function createRequest(method, url, body = undefined, headers = {}) {
   return {
     method,
     url,
-    body
+    body,
+    headers
   };
 }
 

@@ -225,7 +225,8 @@ public enum DeterministicEmailParser {
             amount: amount,
             date: parsedDate,
             payee: payee,
-            text: lowercased
+            text: lowercased,
+            isCreditCardStatement: isCreditCardStatement
         )
 
         return try ProposedFinancialRecord(
@@ -309,7 +310,8 @@ public enum DeterministicEmailParser {
         amount: Money?,
         date: Date?,
         payee: String?,
-        text: String
+        text: String,
+        isCreditCardStatement: Bool = false
     ) throws -> ParserConfidence {
         var score = Decimal(0.25)
         var reasons = ["deterministic-parser"]
@@ -338,6 +340,11 @@ public enum DeterministicEmailParser {
         if containsAny(["receipt", "invoice", "payment", "refund", "deposit", "payroll"], in: text) {
             score += 0.10
             reasons.append("finance-keyword")
+        }
+
+        if isCreditCardStatement {
+            score += 0.10
+            reasons.append("credit-card-statement")
         }
 
         return try ParserConfidence(score: min(score, 1), reasons: reasons)
@@ -369,17 +376,21 @@ public enum DeterministicEmailParser {
     }
 
     private static func isCreditCardStatement(text: String) -> Bool {
-        containsAny(
+        if containsAny(
             [
                 "credit card",
                 "card statement",
-                "statement balance",
                 "minimum payment",
                 "minimum amount due",
                 "available credit"
             ],
             in: text
-        )
+        ) {
+            return true
+        }
+
+        return text.contains("statement balance") &&
+            containsAny(["card", "visa", "mastercard"], in: text)
     }
 
     private static func cleanPayee(_ value: String) -> String? {

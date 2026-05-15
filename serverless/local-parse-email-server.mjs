@@ -1,6 +1,7 @@
 import http from "node:http";
 import parseEmail from "../api/parse-email.mjs";
 import aiAssist from "../api/ai-assist.mjs";
+import patterns from "../api/patterns.mjs";
 
 const port = Number(process.env.PORT || 8787);
 
@@ -11,6 +12,10 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.url === "/ai-assist") {
     await aiAssist(req, res);
+    return;
+  }
+  if (req.url?.startsWith("/patterns")) {
+    await patterns(req, res);
     return;
   }
   {

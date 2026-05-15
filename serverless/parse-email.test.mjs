@@ -43,6 +43,7 @@ test("parse-email calls Responses API and returns Swift-compatible JSON", async 
                 paymentState: { state: "unpaid", paidOn: null },
                 billAmountType: "variableEstimate",
                 billSpendingTreatment: "expensesTrackedSeparately",
+                transactionReference: "INV-123",
                 confidence: { score: 0.82, reasons: ["amount", "merchant"] },
                 evidenceReasons: ["statement_like_email"]
               })
@@ -67,6 +68,7 @@ test("parse-email calls Responses API and returns Swift-compatible JSON", async 
     paymentState: { unpaid: {} },
     billAmountType: "variableEstimate",
     billSpendingTreatment: "expensesTrackedSeparately",
+    transactionReference: "inv-123",
     confidence: { score: 0.82, reasons: ["amount", "merchant"] },
     evidenceReasons: ["statement_like_email"]
   });
@@ -75,7 +77,98 @@ test("parse-email calls Responses API and returns Swift-compatible JSON", async 
   restoreEnv("OPENAI_API_KEY", originalKey);
 });
 
-function createRequest() {
+test("parse-email accepts watched merchant expense context", async () => {
+  const originalKey = process.env.OPENAI_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.OPENAI_API_KEY = "test-key";
+
+  globalThis.fetch = async (_url, init) => {
+    const request = JSON.parse(init.body);
+    const input = JSON.parse(request.input);
+    assert.equal(input.watchedMerchantContext.displayName, "Steam");
+
+    return Response.json({
+      output_text: JSON.stringify({
+        kind: "expense",
+        amount: { amount: 499, currencyCode: "PHP" },
+        occurredAt: "2026-05-10T00:00:00Z",
+        dueDate: null,
+        merchantOrPayee: "Steam",
+        categoryHint: "Invalid Category",
+        paymentState: null,
+        billAmountType: "fixed",
+        billSpendingTreatment: "countsAsBill",
+        transactionReference: "ORDER #ABC-123",
+        confidence: { score: 0.91, reasons: ["receipt_total"] },
+        evidenceReasons: ["watched_merchant_receipt"]
+      })
+    });
+  };
+
+  const res = createResponse();
+  await parseEmail(createRequest({
+    matchedBillContext: undefined,
+    watchedMerchantContext: {
+      displayName: "Steam",
+      defaultCategoryName: "Entertainment",
+      allowedRecordKinds: ["expense", "bill"],
+      currencyCode: "PHP",
+      categoryNames: ["Entertainment", "Bills"]
+    }
+  }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(JSON.parse(res.body), {
+    kind: "expense",
+    amount: { amount: 499, currencyCode: "PHP" },
+    occurredAt: "2026-05-10T00:00:00Z",
+    dueDate: null,
+    merchantOrPayee: "Steam",
+    categoryHint: "Entertainment",
+    paymentState: null,
+    billAmountType: null,
+    billSpendingTreatment: null,
+    transactionReference: "orderabc-123",
+    confidence: { score: 0.91, reasons: ["receipt_total"] },
+    evidenceReasons: ["watched_merchant_receipt"]
+  });
+
+  globalThis.fetch = originalFetch;
+  restoreEnv("OPENAI_API_KEY", originalKey);
+});
+
+test("parse-email rejects unsupported AI result kinds", async () => {
+  const originalKey = process.env.OPENAI_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.OPENAI_API_KEY = "test-key";
+
+  globalThis.fetch = async () => Response.json({
+    output_text: JSON.stringify({
+      kind: "income",
+      amount: null,
+      occurredAt: null,
+      dueDate: null,
+      merchantOrPayee: null,
+      categoryHint: null,
+      paymentState: null,
+      billAmountType: null,
+      billSpendingTreatment: null,
+      transactionReference: null,
+      confidence: { score: 0.1, reasons: [] },
+      evidenceReasons: []
+    })
+  });
+
+  const res = createResponse();
+  await parseEmail(createRequest(), res);
+
+  assert.equal(res.statusCode, 502);
+
+  globalThis.fetch = originalFetch;
+  restoreEnv("OPENAI_API_KEY", originalKey);
+});
+
+function createRequest(overrides = {}) {
   return {
     method: "POST",
     body: {
@@ -96,7 +189,8 @@ function createRequest() {
         currencyCode: "PHP",
         spendingTreatment: "expensesTrackedSeparately"
       },
-      createdAt: "2026-05-10T12:00:00Z"
+      createdAt: "2026-05-10T12:00:00Z",
+      ...overrides
     }
   };
 }

@@ -7,6 +7,7 @@ public enum EmailIngestionValidationError: Error, Equatable {
     case invalidConfidence
     case invalidSyncBoundary
     case emptyDuplicateFingerprint
+    case invalidMerchantWatchlistEntry
 }
 
 public enum EmailProviderKind: String, Codable, Equatable, Sendable {
@@ -205,6 +206,7 @@ public struct ProposedFinancialRecord: Codable, Equatable, Identifiable, Sendabl
     public var paymentState: PaymentState?
     public var billAmountType: BillAmountType?
     public var billSpendingTreatment: BillSpendingTreatment?
+    public var transactionReference: String?
     public var confidence: ParserConfidence
     public var reviewState: ProposedRecordReviewState
     public var createdAt: Date
@@ -222,6 +224,7 @@ public struct ProposedFinancialRecord: Codable, Equatable, Identifiable, Sendabl
         paymentState: PaymentState? = nil,
         billAmountType: BillAmountType? = nil,
         billSpendingTreatment: BillSpendingTreatment? = nil,
+        transactionReference: String? = nil,
         confidence: ParserConfidence,
         reviewState: ProposedRecordReviewState = .pending,
         createdAt: Date = Date()
@@ -242,6 +245,7 @@ public struct ProposedFinancialRecord: Codable, Equatable, Identifiable, Sendabl
         self.paymentState = paymentState
         self.billAmountType = billAmountType
         self.billSpendingTreatment = billSpendingTreatment
+        self.transactionReference = Self.cleanTransactionReference(transactionReference)
         self.confidence = confidence
         self.reviewState = reviewState
         self.createdAt = createdAt
@@ -249,6 +253,126 @@ public struct ProposedFinancialRecord: Codable, Equatable, Identifiable, Sendabl
 
     public var isTrustedFinancialState: Bool {
         false
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case kind
+        case source
+        case parserIdentifier
+        case amount
+        case occurredAt
+        case dueDate
+        case merchantOrPayee
+        case categoryHint
+        case paymentState
+        case billAmountType
+        case billSpendingTreatment
+        case transactionReference
+        case confidence
+        case reviewState
+        case createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.kind = try container.decode(ProposedRecordKind.self, forKey: .kind)
+        self.source = try container.decode(EmailMessageSourceReference.self, forKey: .source)
+        self.parserIdentifier = try container.decode(String.self, forKey: .parserIdentifier)
+        self.amount = try container.decodeIfPresent(Money.self, forKey: .amount)
+        self.occurredAt = try container.decodeIfPresent(Date.self, forKey: .occurredAt)
+        self.dueDate = try container.decodeIfPresent(Date.self, forKey: .dueDate)
+        self.merchantOrPayee = try container.decodeIfPresent(String.self, forKey: .merchantOrPayee)
+        self.categoryHint = try container.decodeIfPresent(String.self, forKey: .categoryHint)
+        self.paymentState = try container.decodeIfPresent(PaymentState.self, forKey: .paymentState)
+        self.billAmountType = try container.decodeIfPresent(BillAmountType.self, forKey: .billAmountType)
+        self.billSpendingTreatment = try container.decodeIfPresent(
+            BillSpendingTreatment.self,
+            forKey: .billSpendingTreatment
+        )
+        self.transactionReference = Self.cleanTransactionReference(try container.decodeIfPresent(
+            String.self,
+            forKey: .transactionReference
+        ))
+        self.confidence = try container.decode(ParserConfidence.self, forKey: .confidence)
+        self.reviewState = try container.decode(ProposedRecordReviewState.self, forKey: .reviewState)
+        self.createdAt = try container.decode(Date.self, forKey: .createdAt)
+    }
+
+    private static func cleanTransactionReference(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let cleaned = value
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        return cleaned.isEmpty ? nil : String(cleaned.prefix(80))
+    }
+}
+
+public struct MerchantWatchlistEntry: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var senderDomain: String
+    public var displayName: String
+    public var defaultCategoryID: UUID
+    public var allowedRecordKinds: [ProposedRecordKind]
+    public var isEnabled: Bool
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        senderDomain: String,
+        displayName: String? = nil,
+        defaultCategoryID: UUID,
+        allowedRecordKinds: [ProposedRecordKind] = [.expense, .bill],
+        isEnabled: Bool = true,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) throws {
+        let normalizedDomain = try Self.normalizedDomain(senderDomain)
+        guard allowedRecordKinds.contains(.expense) || allowedRecordKinds.contains(.bill) else {
+            throw EmailIngestionValidationError.invalidMerchantWatchlistEntry
+        }
+
+        self.id = id
+        self.senderDomain = normalizedDomain
+        self.displayName = Self.normalizedDisplayName(displayName, fallbackDomain: normalizedDomain)
+        self.defaultCategoryID = defaultCategoryID
+        var normalizedKinds: [ProposedRecordKind] = []
+        for kind in allowedRecordKinds where kind == .expense || kind == .bill {
+            if !normalizedKinds.contains(kind) {
+                normalizedKinds.append(kind)
+            }
+        }
+        self.allowedRecordKinds = normalizedKinds.sorted { $0.rawValue < $1.rawValue }
+        self.isEnabled = isEnabled
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    public static func normalizedDomain(_ value: String) throws -> String {
+        var trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if trimmed.hasPrefix("http://") {
+            trimmed.removeFirst("http://".count)
+        } else if trimmed.hasPrefix("https://") {
+            trimmed.removeFirst("https://".count)
+        }
+        trimmed = trimmed
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+            .replacingOccurrences(of: #"^www\."#, with: "", options: .regularExpression)
+        guard !trimmed.contains("@"),
+              trimmed.contains("."),
+              trimmed.range(of: #"^[a-z0-9.-]+\.[a-z]{2,}$"#, options: .regularExpression) != nil else {
+            throw EmailIngestionValidationError.invalidMerchantWatchlistEntry
+        }
+        try ParserPatternMatch.validateSanitized(trimmed)
+        return trimmed
+    }
+
+    private static func normalizedDisplayName(_ value: String?, fallbackDomain: String) -> String {
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? fallbackDomain : String(trimmed.prefix(80))
     }
 }
 

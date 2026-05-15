@@ -21,6 +21,14 @@ final class BudgetPalStoreTests: XCTestCase {
             BudgetPalConfiguration.aiAssistanceEndpointURL(for: .release),
             URL(string: "https://budgetpal.vercel.app/api/ai-assist")
         )
+        XCTAssertEqual(
+            BudgetPalConfiguration.sharedPatternsBaseURL(for: .debug),
+            URL(string: "http://127.0.0.1:8787")
+        )
+        XCTAssertEqual(
+            BudgetPalConfiguration.sharedPatternsBaseURL(for: .release),
+            URL(string: "https://budgetpal.vercel.app/api")
+        )
 
         let store = BudgetPalStore(
             storageURL: temporaryURL(),
@@ -45,11 +53,11 @@ final class BudgetPalStoreTests: XCTestCase {
 
         let boundary = store.temporaryGmailSyncBoundary
 
-        XCTAssertEqual(store.temporaryGmailLastSyncCheckpoint, date("2026-05-01T00:00:00Z"))
-        XCTAssertEqual(isoDate(boundary.startDate), "2026-05-01")
+        XCTAssertEqual(store.temporaryGmailLastSyncCheckpoint, date("2026-04-20T00:00:00Z"))
+        XCTAssertEqual(isoDate(boundary.startDate), "2026-04-20")
         XCTAssertEqual(boundary.includedLabelIDs, [])
         XCTAssertEqual(boundary.excludedLabelIDs, ["TRASH", "SPAM"])
-        XCTAssertEqual(boundary.providerQuery, "after:2026/4/30")
+        XCTAssertEqual(boundary.providerQuery, "after:2026/4/19")
         XCTAssertEqual(boundary.maxMessages, 500)
     }
 
@@ -395,14 +403,21 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertEqual(store.pendingReviewCount, 1)
         XCTAssertEqual(store.pendingReviewItems.first?.proposal.kind, .bill)
         XCTAssertEqual(store.pendingReviewItems.first?.proposal.merchantOrPayee, "Utility Provider")
-        XCTAssertEqual(store.temporaryGmailLastSyncCheckpoint, date("2026-05-01T00:00:00Z"))
-        XCTAssertEqual(gmailClient.observedBoundaries.last?.providerQuery, "after:2026/4/30")
-        XCTAssertEqual(gmailClient.observedBoundaries.last?.startDate, date("2026-05-01T00:00:00Z"))
+        XCTAssertEqual(store.temporaryGmailLastSyncCheckpoint, date("2026-04-20T00:00:00Z"))
+        XCTAssertEqual(gmailClient.observedBoundaries.last?.providerQuery, "after:2026/4/19")
+        XCTAssertEqual(gmailClient.observedBoundaries.last?.startDate, date("2026-04-20T00:00:00Z"))
     }
 
     func testSyncGmailUsesApprovedPatternCacheBeforeGenericParser() async throws {
         let pattern = try approvedUtilityPattern()
         let sharedPatterns = FakeSharedPatternService(patterns: [pattern])
+        let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
+            kind: .bill,
+            amount: Money(amount: 999, currencyCode: "PHP"),
+            dueDate: date("2026-05-20T00:00:00Z"),
+            merchantOrPayee: "AI Utility",
+            confidence: try ParserConfidence(score: 0.9)
+        ))
         let envelope = try gmailEnvelope(
             senderDomain: "utility.example",
             sender: "billing@utility.example",
@@ -423,10 +438,20 @@ final class BudgetPalStoreTests: XCTestCase {
             exchangeRateClient: StaticExchangeRateClient(),
             gmailOAuthManager: oauth,
             gmailClient: FakeGmailClient(envelopes: [envelope]),
-            sharedPatternService: sharedPatterns
+            sharedPatternService: sharedPatterns,
+            aiParsingClient: aiClient
         )
         store.load()
+        let category = try XCTUnwrap(store.expenseCategories.first)
+        store.addMerchantWatchlistEntry(
+            senderDomain: "utility.example",
+            displayName: "Utility",
+            defaultCategoryID: category.id,
+            allowedRecordKinds: [.bill],
+            isEnabled: true
+        )
         store.setGmailSyncEnabled(true)
+        store.setOpenAIAutomationsEnabled(true)
         await store.connectGmail()
 
         await store.syncGmailNow()
@@ -435,9 +460,17 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertEqual(proposal.parserIdentifier, "parser-pattern-v1")
         XCTAssertEqual(proposal.merchantOrPayee, "Utility Provider")
         XCTAssertEqual(proposal.amount?.amount, Decimal(string: "1234.56"))
+        XCTAssertTrue(aiClient.requests.isEmpty)
     }
 
-    func testSyncGmailIgnoresApprovedExpensePatterns() async throws {
+    func testSyncGmailUsesApprovedExpensePatternsWithoutAI() async throws {
+        let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
+            kind: .expense,
+            amount: Money(amount: 999, currencyCode: "PHP"),
+            occurredAt: date("2026-05-10T00:00:00Z"),
+            merchantOrPayee: "AI Market",
+            confidence: try ParserConfidence(score: 0.9)
+        ))
         let sharedPatterns = FakeSharedPatternService(patterns: [try approvedExpensePattern()])
         let envelope = try gmailEnvelope(
             senderDomain: "market.example",
@@ -459,16 +492,28 @@ final class BudgetPalStoreTests: XCTestCase {
             exchangeRateClient: StaticExchangeRateClient(),
             gmailOAuthManager: oauth,
             gmailClient: FakeGmailClient(envelopes: [envelope]),
-            sharedPatternService: sharedPatterns
+            sharedPatternService: sharedPatterns,
+            aiParsingClient: aiClient
         )
         store.load()
+        let category = try XCTUnwrap(store.expenseCategories.first)
+        store.addMerchantWatchlistEntry(
+            senderDomain: "market.example",
+            displayName: "Market",
+            defaultCategoryID: category.id,
+            allowedRecordKinds: [.expense],
+            isEnabled: true
+        )
         store.setGmailSyncEnabled(true)
+        store.setOpenAIAutomationsEnabled(true)
         await store.connectGmail()
 
         await store.syncGmailNow()
 
-        XCTAssertTrue(store.pendingReviewItems.isEmpty)
-        XCTAssertEqual(store.lastGmailSyncStatus, "Scanned 1 Gmail messages; non-bill matches were ignored.")
+        let proposal = try XCTUnwrap(store.pendingReviewItems.first?.proposal)
+        XCTAssertEqual(proposal.kind, .expense)
+        XCTAssertEqual(proposal.parserIdentifier, "parser-pattern-v1")
+        XCTAssertTrue(aiClient.requests.isEmpty)
     }
 
     func testSyncGmailDoesNotUseAIWhenDeterministicProposalIsMissingAmount() async throws {
@@ -527,7 +572,7 @@ final class BudgetPalStoreTests: XCTestCase {
 
         XCTAssertTrue(store.pendingReviewItems.isEmpty)
         XCTAssertTrue(aiClient.requests.isEmpty)
-        XCTAssertEqual(store.lastGmailSyncStatus, "Scanned 1 Gmail messages; bill-like matches were missing an amount in the email body.")
+        XCTAssertEqual(store.lastGmailSyncStatus, "Scanned 1 Gmail messages; bill-like matches were missing an amount or due date in the email body.")
     }
 
     func testSyncGmailDoesNotCallAIWhenOpenAIIsDisabled() async throws {
@@ -624,6 +669,328 @@ final class BudgetPalStoreTests: XCTestCase {
 
         XCTAssertTrue(store.pendingReviewItems.isEmpty)
         XCTAssertEqual(store.lastGmailSyncStatus, "Scanned 1 Gmail messages; non-bill matches were ignored.")
+    }
+
+    func testSyncGmailSkipsMarketplacePurchaseEmailsEvenWhenBillLike() async throws {
+        let envelope = try gmailEnvelope(
+            senderDomain: "pandamart.ph",
+            sender: "pandamart <contact@pandamart.ph>",
+            subject: "Your pandamart bill",
+            snippet: "Your order has been delivered",
+            body: """
+            Order number PM-123
+            Total due PHP 2,970.77
+            Due date: 2026-05-10
+            Delivery fee PHP 49.00
+            """
+        )
+        let oauth = FakeGmailOAuthManager(result: .connected(
+            provider: .gmail,
+            accountIdentifierHash: "account-hash",
+            connectedAt: Date()
+        ))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            gmailOAuthManager: oauth,
+            gmailClient: FakeGmailClient(envelopes: [envelope]),
+            sharedPatternService: FakeSharedPatternService(patterns: [])
+        )
+        store.load()
+        store.setGmailSyncEnabled(true)
+        store.setOpenAIAutomationsEnabled(false)
+        await store.connectGmail()
+
+        await store.syncGmailNow()
+
+        XCTAssertTrue(store.pendingReviewItems.isEmpty)
+        XCTAssertEqual(store.lastGmailSyncStatus, "Scanned 1 Gmail messages; non-bill matches were ignored.")
+    }
+
+    func testSyncGmailSkipsDeterministicBillsMissingDueDate() async throws {
+        let envelope = try gmailEnvelope(
+            senderDomain: "unionbankph.com",
+            sender: "UnionBank of the Philippines <alerts@unionbankph.com>",
+            subject: "Statement balance available",
+            snippet: "Statement balance PHP 500.00",
+            body: "Statement balance PHP 500.00"
+        )
+        let oauth = FakeGmailOAuthManager(result: .connected(
+            provider: .gmail,
+            accountIdentifierHash: "account-hash",
+            connectedAt: Date()
+        ))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            gmailOAuthManager: oauth,
+            gmailClient: FakeGmailClient(envelopes: [envelope]),
+            sharedPatternService: FakeSharedPatternService(patterns: [])
+        )
+        store.load()
+        store.setGmailSyncEnabled(true)
+        store.setOpenAIAutomationsEnabled(false)
+        await store.connectGmail()
+
+        await store.syncGmailNow()
+
+        XCTAssertTrue(store.pendingReviewItems.isEmpty)
+        XCTAssertEqual(store.lastGmailSyncStatus, "Scanned 1 Gmail messages; bill-like matches were missing an amount or due date in the email body.")
+    }
+
+    func testSyncGmailAllowsStrongCreditCardStatementWithoutDueDate() async throws {
+        let envelope = try gmailEnvelope(
+            senderDomain: "bpi.com.ph",
+            sender: "BPI Cards <cards@bpi.com.ph>",
+            subject: "BPI Credit Card statement",
+            snippet: "Statement balance PHP 1,420.50",
+            body: "Your credit card statement balance PHP 1,420.50 is available."
+        )
+        let oauth = FakeGmailOAuthManager(result: .connected(
+            provider: .gmail,
+            accountIdentifierHash: "account-hash",
+            connectedAt: Date()
+        ))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            gmailOAuthManager: oauth,
+            gmailClient: FakeGmailClient(envelopes: [envelope]),
+            sharedPatternService: FakeSharedPatternService(patterns: [])
+        )
+        store.load()
+        store.setGmailSyncEnabled(true)
+        store.setOpenAIAutomationsEnabled(false)
+        await store.connectGmail()
+
+        await store.syncGmailNow()
+
+        let proposal = try XCTUnwrap(store.pendingReviewItems.first?.proposal)
+        XCTAssertEqual(proposal.kind, .bill)
+        XCTAssertEqual(proposal.merchantOrPayee, "BPI Cards")
+        XCTAssertEqual(proposal.amount?.amount, Decimal(string: "1420.50"))
+        XCTAssertNil(proposal.dueDate)
+        XCTAssertEqual(store.lastGmailSyncStatus, "Found 1 proposed record from 1 Gmail message.")
+    }
+
+    func testSyncGmailUsesAIForWatchedMerchantExpenseFallback() async throws {
+        let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
+            kind: .expense,
+            amount: Money(amount: 499, currencyCode: "PHP"),
+            occurredAt: date("2026-05-10T00:00:00Z"),
+            merchantOrPayee: "Steam",
+            categoryHint: "Entertainment",
+            transactionReference: "ORDER-123",
+            confidence: try ParserConfidence(score: 0.91, reasons: ["receipt_total"])
+        ))
+        let envelope = try gmailEnvelope(
+            senderDomain: "steampowered.com",
+            sender: "Steam <noreply@steampowered.com>",
+            subject: "Thank you for your Steam purchase",
+            snippet: "Your receipt is ready",
+            body: "Steam purchase receipt\nTotal PHP 499.00\nOrder ORDER-123"
+        )
+        let store = try await connectedGmailStore(
+            envelopes: [envelope],
+            aiClient: aiClient
+        )
+        let category = try XCTUnwrap(store.expenseCategories.first)
+        store.addMerchantWatchlistEntry(
+            senderDomain: "steampowered.com",
+            displayName: "Steam",
+            defaultCategoryID: category.id,
+            allowedRecordKinds: [.expense, .bill],
+            isEnabled: true
+        )
+        store.setOpenAIAutomationsEnabled(true)
+
+        await store.syncGmailNow()
+
+        let proposal = try XCTUnwrap(store.pendingReviewItems.first?.proposal)
+        XCTAssertEqual(proposal.kind, .expense)
+        XCTAssertEqual(proposal.merchantOrPayee, "Steam")
+        XCTAssertEqual(proposal.transactionReference, "order-123")
+        XCTAssertEqual(aiClient.requests.count, 1)
+        XCTAssertEqual(aiClient.requests.first?.watchedMerchantContext?.displayName, "Steam")
+        XCTAssertTrue(store.lastGmailSyncStatus?.contains("AI checked 1 watched merchant email") == true)
+    }
+
+    func testSyncGmailUsesAIForWatchedMerchantBillFallback() async throws {
+        let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
+            kind: .bill,
+            amount: Money(amount: 1200, currencyCode: "PHP"),
+            dueDate: date("2026-05-20T00:00:00Z"),
+            merchantOrPayee: "Hosting Provider",
+            paymentState: .unpaid,
+            billAmountType: .variableEstimate,
+            billSpendingTreatment: .countsAsBill,
+            confidence: try ParserConfidence(score: 0.88, reasons: ["invoice_total"])
+        ))
+        let envelope = try gmailEnvelope(
+            senderDomain: "hosting.example",
+            sender: "Billing <billing@hosting.example>",
+            subject: "Your invoice is available",
+            snippet: "Invoice ready",
+            body: "Your invoice is ready. Open the billing portal for details."
+        )
+        let store = try await connectedGmailStore(envelopes: [envelope], aiClient: aiClient)
+        let category = try XCTUnwrap(store.expenseCategories.first)
+        store.addMerchantWatchlistEntry(
+            senderDomain: "hosting.example",
+            displayName: "Hosting Provider",
+            defaultCategoryID: category.id,
+            allowedRecordKinds: [.bill],
+            isEnabled: true
+        )
+        store.setOpenAIAutomationsEnabled(true)
+
+        await store.syncGmailNow()
+
+        let proposal = try XCTUnwrap(store.pendingReviewItems.first?.proposal)
+        XCTAssertEqual(proposal.kind, .bill)
+        XCTAssertEqual(proposal.billAmountType, .variableEstimate)
+        XCTAssertEqual(aiClient.requests.count, 1)
+    }
+
+    func testSyncGmailDoesNotUseAIForUnwatchedMerchant() async throws {
+        let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
+            kind: .expense,
+            amount: Money(amount: 499, currencyCode: "PHP"),
+            occurredAt: date("2026-05-10T00:00:00Z"),
+            merchantOrPayee: "Steam",
+            confidence: try ParserConfidence(score: 0.91)
+        ))
+        let envelope = try gmailEnvelope(
+            senderDomain: "steampowered.com",
+            sender: "Steam <noreply@steampowered.com>",
+            subject: "Thank you for your Steam purchase",
+            snippet: "Your receipt is ready",
+            body: "Steam purchase receipt\nTotal PHP 499.00"
+        )
+        let store = try await connectedGmailStore(envelopes: [envelope], aiClient: aiClient)
+        store.setOpenAIAutomationsEnabled(true)
+
+        await store.syncGmailNow()
+
+        XCTAssertTrue(store.pendingReviewItems.isEmpty)
+        XCTAssertTrue(aiClient.requests.isEmpty)
+    }
+
+    func testSyncGmailSkipsWatchedMerchantAIWhenOpenAIIsDisabled() async throws {
+        let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
+            kind: .expense,
+            amount: Money(amount: 499, currencyCode: "PHP"),
+            occurredAt: date("2026-05-10T00:00:00Z"),
+            merchantOrPayee: "Steam",
+            confidence: try ParserConfidence(score: 0.91)
+        ))
+        let envelope = try gmailEnvelope(
+            senderDomain: "steampowered.com",
+            sender: "Steam <noreply@steampowered.com>",
+            subject: "Thank you for your Steam purchase",
+            snippet: "Your receipt is ready",
+            body: "Steam purchase receipt\nTotal PHP 499.00"
+        )
+        let store = try await connectedGmailStore(envelopes: [envelope], aiClient: aiClient)
+        let category = try XCTUnwrap(store.expenseCategories.first)
+        store.addMerchantWatchlistEntry(
+            senderDomain: "steampowered.com",
+            displayName: "Steam",
+            defaultCategoryID: category.id,
+            allowedRecordKinds: [.expense],
+            isEnabled: true
+        )
+
+        await store.syncGmailNow()
+
+        XCTAssertTrue(store.pendingReviewItems.isEmpty)
+        XCTAssertTrue(aiClient.requests.isEmpty)
+        XCTAssertTrue(store.lastGmailSyncStatus?.contains("OpenAI automations are off") == true)
+    }
+
+    func testSyncGmailSkipsLowConfidenceWatchedMerchantAIResponse() async throws {
+        let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
+            kind: .expense,
+            amount: Money(amount: 499, currencyCode: "PHP"),
+            occurredAt: date("2026-05-10T00:00:00Z"),
+            merchantOrPayee: "Steam",
+            confidence: try ParserConfidence(score: 0.42)
+        ))
+        let envelope = try gmailEnvelope(
+            senderDomain: "steampowered.com",
+            sender: "Steam <noreply@steampowered.com>",
+            subject: "Thank you for your Steam purchase",
+            snippet: "Your receipt is ready",
+            body: "Steam purchase receipt\nTotal PHP 499.00"
+        )
+        let store = try await connectedGmailStore(envelopes: [envelope], aiClient: aiClient)
+        let category = try XCTUnwrap(store.expenseCategories.first)
+        store.addMerchantWatchlistEntry(
+            senderDomain: "steampowered.com",
+            displayName: "Steam",
+            defaultCategoryID: category.id,
+            allowedRecordKinds: [.expense],
+            isEnabled: true
+        )
+        store.setOpenAIAutomationsEnabled(true)
+
+        await store.syncGmailNow()
+
+        XCTAssertTrue(store.pendingReviewItems.isEmpty)
+        XCTAssertEqual(aiClient.requests.count, 1)
+        XCTAssertTrue(store.lastGmailSyncStatus?.contains("Skipped 1 unparseable") == true)
+    }
+
+    func testSyncGmailSkipsDuplicateWatchedMerchantAIResponsesByReference() async throws {
+        let aiClient = FakeAIEmailParsingClient(response: AIEmailParsingResponse(
+            kind: .expense,
+            amount: Money(amount: 399, currencyCode: "PHP"),
+            occurredAt: date("2026-05-10T00:00:00Z"),
+            merchantOrPayee: "foodpanda",
+            transactionReference: "FP-ORDER-1",
+            confidence: try ParserConfidence(score: 0.9)
+        ))
+        let envelopes = try [
+            gmailEnvelope(
+                senderDomain: "foodpanda.ph",
+                sender: "foodpanda <contact@foodpanda.ph>",
+                subject: "Your foodpanda order",
+                snippet: "Order received",
+                body: "Order FP-ORDER-1 total PHP 399.00"
+            ),
+            gmailEnvelope(
+                senderDomain: "foodpanda.ph",
+                sender: "foodpanda <contact@foodpanda.ph>",
+                subject: "Your foodpanda order was delivered",
+                snippet: "Order completed",
+                body: "Order FP-ORDER-1 total PHP 399.00"
+            )
+        ]
+        let store = try await connectedGmailStore(envelopes: envelopes, aiClient: aiClient)
+        let category = try XCTUnwrap(store.expenseCategories.first)
+        store.addMerchantWatchlistEntry(
+            senderDomain: "foodpanda.ph",
+            displayName: "foodpanda",
+            defaultCategoryID: category.id,
+            allowedRecordKinds: [.expense],
+            isEnabled: true
+        )
+        store.setOpenAIAutomationsEnabled(true)
+
+        await store.syncGmailNow()
+
+        XCTAssertEqual(store.pendingReviewCount, 1)
+        XCTAssertEqual(aiClient.requests.count, 2)
+        XCTAssertTrue(store.lastGmailSyncStatus?.contains("Skipped 1 duplicate") == true)
     }
 
     func testSyncGmailDoesNotCallAIForFixedBills() async throws {
@@ -792,6 +1159,39 @@ final class BudgetPalStoreTests: XCTestCase {
         let submittedCount = await sharedPatterns.submittedCount()
         XCTAssertEqual(submittedCount, 1)
         XCTAssertTrue(store.state.pendingPatternContributionPrompts.isEmpty)
+        let localPattern = try XCTUnwrap(store.state.approvedPatternCache.first)
+        XCTAssertEqual(localPattern.source, .local)
+        XCTAssertEqual(localPattern.approvalState, .local)
+        XCTAssertEqual(localPattern.match.senderDomain, submission.pattern.match.senderDomain)
+    }
+
+    func testFailedPatternContributionKeepsPromptAndDoesNotApproveLocally() async throws {
+        let sharedPatterns = FakeSharedPatternService(patterns: [], submitError: BudgetPalServiceError.missingSharedPatternEndpoint)
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            sharedPatternService: sharedPatterns
+        )
+        store.load()
+        store.enqueueSampleScan()
+        let item = try XCTUnwrap(store.pendingReviewItems.first)
+        store.confirmProposal(
+            item.id,
+            name: "Grocery Market",
+            amountText: "42.15",
+            date: date("2026-05-08T00:00:00Z"),
+            categoryID: nil
+        )
+        let submission = try XCTUnwrap(store.state.pendingPatternContributionPrompts.first)
+
+        await store.submitPatternContribution(submission.id)
+
+        XCTAssertEqual(store.state.pendingPatternContributionPrompts.map(\.id), [submission.id])
+        XCTAssertTrue(store.state.approvedPatternCache.isEmpty)
+        XCTAssertEqual(store.lastError, "Could not submit parser pattern contribution.")
     }
 
     func testSubmittingStalePatternContributionIsHarmless() async throws {
@@ -836,6 +1236,23 @@ final class BudgetPalStoreTests: XCTestCase {
         reloaded.load()
 
         XCTAssertEqual(reloaded.state.approvedPatternCache, [pattern])
+    }
+
+    func testLocalStateDecodesLegacyDataWithoutMerchantWatchlist() throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        var object = try JSONSerialization.jsonObject(
+            with: encoder.encode(BudgetPalLocalState.empty()),
+            options: []
+        ) as? [String: Any]
+        object?["merchantWatchlist"] = nil
+        let legacyData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(object))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        let decoded = try decoder.decode(BudgetPalLocalState.self, from: legacyData)
+
+        XCTAssertTrue(decoded.merchantWatchlist.isEmpty)
     }
 
     func testSyncGmailNowRequiresConnectedGmail() async throws {
@@ -1105,6 +1522,33 @@ final class BudgetPalStoreTests: XCTestCase {
         return GmailMessageEnvelope(candidate: candidate, content: try EmailMessageContent(bodyText: body))
     }
 
+    @MainActor
+    private func connectedGmailStore(
+        envelopes: [GmailMessageEnvelope],
+        aiClient: FakeAIEmailParsingClient
+    ) async throws -> BudgetPalStore {
+        let oauth = FakeGmailOAuthManager(result: .connected(
+            provider: .gmail,
+            accountIdentifierHash: "account-hash",
+            connectedAt: Date()
+        ))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            gmailOAuthManager: oauth,
+            gmailClient: FakeGmailClient(envelopes: envelopes),
+            sharedPatternService: FakeSharedPatternService(patterns: []),
+            aiParsingClient: aiClient
+        )
+        store.load()
+        store.setGmailSyncEnabled(true)
+        await store.connectGmail()
+        return store
+    }
+
     private func approvedUtilityPattern() throws -> ParserPattern {
         let date = date("2026-05-01T00:00:00Z")
         return try ParserPattern(
@@ -1230,9 +1674,11 @@ private final class FakeGmailOAuthManager: GmailOAuthManaging {
 private actor FakeSharedPatternService: SharedPatternService {
     private var patterns: [ParserPattern]
     private var submissions: [SanitizedPatternSubmission] = []
+    private var submitError: Error?
 
-    init(patterns: [ParserPattern]) {
+    init(patterns: [ParserPattern], submitError: Error? = nil) {
         self.patterns = patterns
+        self.submitError = submitError
     }
 
     func fetchApprovedPatterns(provider: EmailProviderKind, countryCode: String) async throws -> [ParserPattern] {
@@ -1244,6 +1690,9 @@ private actor FakeSharedPatternService: SharedPatternService {
     }
 
     func submitPatternContribution(_ submission: SanitizedPatternSubmission) async throws {
+        if let submitError {
+            throw submitError
+        }
         submissions.append(submission)
     }
 

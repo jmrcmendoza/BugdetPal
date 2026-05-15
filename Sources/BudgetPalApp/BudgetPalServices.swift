@@ -9,6 +9,7 @@ enum BudgetPalServiceError: Error, Equatable {
     case keychainReadFailed(OSStatus)
     case keychainDeleteFailed(OSStatus)
     case missingAIEndpoint
+    case missingSharedPatternEndpoint
     case invalidHTTPResponse
     case missingExchangeRate
     case oauthCancelled
@@ -564,12 +565,7 @@ struct KeywordFinanceEmailDiscoveryService: EmailDiscoveryService {
             "delivery",
             "delivered",
             "transaction",
-            "checkout",
-            "foodpanda",
-            "pandamart",
-            "grab",
-            "lazada",
-            "shopee"
+            "checkout"
         ]
         let matches = keywords.filter { text.contains($0) }
         return matches.isEmpty ? .ignored(reasons: ["no_finance_keyword"]) : .included(reasons: matches)
@@ -592,6 +588,7 @@ struct DeterministicEmailSyncPipeline: EmailSyncService {
         var ignoredCandidates = 0
         var skippedMissingAmount = 0
         var skippedNonBill = 0
+        var aiFallbackEnvelopes: [GmailMessageEnvelope] = []
         for envelope in envelopes {
             switch discoveryService.classify(envelope.candidate) {
             case .included:
@@ -601,22 +598,28 @@ struct DeterministicEmailSyncPipeline: EmailSyncService {
                     candidate: envelope.candidate,
                     content: envelope.content
                 ) {
-                    if isReviewableBill(patternProposal) {
+                    if isReviewableRecord(patternProposal) {
                         proposals.append(patternProposal)
                     } else {
                         skippedNonBill += 1
+                        aiFallbackEnvelopes.append(envelope)
                     }
                 } else {
                     let deterministic = try DeterministicEmailParser.parse(
                         candidate: envelope.candidate,
                         content: envelope.content
                     )
-                    if isReviewableBill(deterministic) {
+                    if isMarketplacePurchaseEmail(envelope) {
+                        skippedNonBill += 1
+                        aiFallbackEnvelopes.append(envelope)
+                    } else if isReviewableDeterministicBill(deterministic) {
                         proposals.append(deterministic)
                     } else if deterministic.kind != .bill {
                         skippedNonBill += 1
-                    } else if deterministic.amount == nil {
+                        aiFallbackEnvelopes.append(envelope)
+                    } else if deterministic.amount == nil || deterministic.dueDate == nil {
                         skippedMissingAmount += 1
+                        aiFallbackEnvelopes.append(envelope)
                     }
                 }
             case .ignored:
@@ -631,12 +634,52 @@ struct DeterministicEmailSyncPipeline: EmailSyncService {
             skippedMissingAmount: skippedMissingAmount,
             skippedNonBill: skippedNonBill,
             proposedRecords: proposals.count,
-            proposals: proposals
+            proposals: proposals,
+            aiFallbackEnvelopes: aiFallbackEnvelopes
         )
     }
 
     private func isReviewableBill(_ proposal: ProposedFinancialRecord) -> Bool {
         proposal.kind == .bill && proposal.amount != nil
+    }
+
+    private func isReviewableDeterministicBill(_ proposal: ProposedFinancialRecord) -> Bool {
+        guard isReviewableBill(proposal) else { return false }
+        if proposal.dueDate != nil {
+            return true
+        }
+        return proposal.billAmountType == .variableEstimate &&
+            proposal.billSpendingTreatment == .expensesTrackedSeparately &&
+            proposal.confidence.reasons.contains("credit-card-statement")
+    }
+
+    private func isReviewableRecord(_ proposal: ProposedFinancialRecord) -> Bool {
+        (proposal.kind == .bill || proposal.kind == .expense) && proposal.amount != nil
+    }
+
+    private func isMarketplacePurchaseEmail(_ envelope: GmailMessageEnvelope) -> Bool {
+        let text = [
+            envelope.candidate.sender,
+            envelope.candidate.subject,
+            envelope.candidate.snippet ?? "",
+            envelope.content.bodyText
+        ].joined(separator: " ").lowercased()
+        let purchaseSignals = [
+            "order",
+            "receipt",
+            "purchase",
+            "purchased",
+            "checkout",
+            "delivery",
+            "delivered",
+            "shipping",
+            "items",
+            "order total",
+            "grand total",
+            "total paid",
+            "delivery fee"
+        ]
+        return purchaseSignals.contains { text.contains($0) }
     }
 }
 
@@ -648,6 +691,7 @@ struct EmailSyncScanReport: Equatable {
     var skippedNonBill: Int
     var proposedRecords: Int
     var proposals: [ProposedFinancialRecord]
+    var aiFallbackEnvelopes: [GmailMessageEnvelope] = []
 }
 
 struct HTTPAIEmailParsingClient: AIEmailParsingClient {
@@ -742,7 +786,7 @@ struct HTTPSharedPatternService: SharedPatternService {
     var session: URLSession = .shared
 
     func fetchApprovedPatterns(provider: EmailProviderKind, countryCode: String) async throws -> [ParserPattern] {
-        guard let baseURL else { return [] }
+        guard let baseURL else { throw BudgetPalServiceError.missingSharedPatternEndpoint }
         var components = URLComponents(url: baseURL.appendingPathComponent("patterns"), resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "provider", value: provider.rawValue),
@@ -759,7 +803,7 @@ struct HTTPSharedPatternService: SharedPatternService {
     }
 
     func submitPatternContribution(_ submission: SanitizedPatternSubmission) async throws {
-        guard let baseURL else { return }
+        guard let baseURL else { throw BudgetPalServiceError.missingSharedPatternEndpoint }
         var request = URLRequest(url: baseURL.appendingPathComponent("patterns").appendingPathComponent("submissions"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

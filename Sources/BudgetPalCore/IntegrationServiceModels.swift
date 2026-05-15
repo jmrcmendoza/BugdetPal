@@ -264,6 +264,28 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
         }
     }
 
+    public struct WatchedMerchantContext: Codable, Equatable, Sendable {
+        public var displayName: String
+        public var defaultCategoryName: String?
+        public var allowedRecordKinds: [ProposedRecordKind]
+        public var currencyCode: String
+        public var categoryNames: [String]
+
+        public init(
+            displayName: String,
+            defaultCategoryName: String?,
+            allowedRecordKinds: [ProposedRecordKind] = [.expense, .bill],
+            currencyCode: String,
+            categoryNames: [String]
+        ) {
+            self.displayName = displayName
+            self.defaultCategoryName = defaultCategoryName
+            self.allowedRecordKinds = allowedRecordKinds
+            self.currencyCode = currencyCode
+            self.categoryNames = categoryNames
+        }
+    }
+
     public var source: EmailMessageSourceReference
     public var senderDomain: String?
     public var subjectExcerpt: String?
@@ -271,6 +293,7 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
     public var bodyExcerpt: String
     public var deterministicKindHint: ProposedRecordKind?
     public var matchedBillContext: BillContext?
+    public var watchedMerchantContext: WatchedMerchantContext?
     public var createdAt: Date
 
     public init(
@@ -281,6 +304,7 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
         bodyExcerpt: String,
         deterministicKindHint: ProposedRecordKind? = nil,
         matchedBillContext: BillContext? = nil,
+        watchedMerchantContext: WatchedMerchantContext? = nil,
         createdAt: Date = Date()
     ) {
         self.source = source
@@ -290,6 +314,7 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
         self.bodyExcerpt = bodyExcerpt
         self.deterministicKindHint = deterministicKindHint
         self.matchedBillContext = matchedBillContext
+        self.watchedMerchantContext = watchedMerchantContext
         self.createdAt = createdAt
     }
 }
@@ -304,6 +329,7 @@ public struct AIEmailParsingResponse: Codable, Equatable, Sendable {
     public var paymentState: PaymentState?
     public var billAmountType: BillAmountType?
     public var billSpendingTreatment: BillSpendingTreatment?
+    public var transactionReference: String?
     public var confidence: ParserConfidence
     public var evidenceReasons: [String]
 
@@ -317,6 +343,7 @@ public struct AIEmailParsingResponse: Codable, Equatable, Sendable {
         paymentState: PaymentState? = nil,
         billAmountType: BillAmountType? = nil,
         billSpendingTreatment: BillSpendingTreatment? = nil,
+        transactionReference: String? = nil,
         confidence: ParserConfidence,
         evidenceReasons: [String] = []
     ) {
@@ -329,6 +356,7 @@ public struct AIEmailParsingResponse: Codable, Equatable, Sendable {
         self.paymentState = paymentState
         self.billAmountType = billAmountType
         self.billSpendingTreatment = billSpendingTreatment
+        self.transactionReference = transactionReference
         self.confidence = confidence
         self.evidenceReasons = evidenceReasons
     }
@@ -350,6 +378,7 @@ public struct AIEmailParsingResponse: Codable, Equatable, Sendable {
             paymentState: paymentState,
             billAmountType: billAmountType,
             billSpendingTreatment: billSpendingTreatment,
+            transactionReference: transactionReference,
             confidence: confidence,
             createdAt: createdAt
         )

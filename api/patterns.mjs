@@ -1,15 +1,31 @@
-const store = {
-  patterns: new Map()
+const PATTERN_HASH_KEY = "budgetpal:parser-patterns:v1";
+
+const memoryStore = {
+  patterns: new Map(),
+  async list() {
+    return [...this.patterns.values()];
+  },
+  async get(id) {
+    return this.patterns.get(id) ?? null;
+  },
+  async set(id, pattern) {
+    this.patterns.set(id, pattern);
+  },
+  async reset() {
+    this.patterns.clear();
+  }
 };
 
+let activeStore = createDefaultStore();
+
 export default async function handler(req, res) {
-  const url = new URL(req.url || "/patterns", "http://localhost");
+  const url = normalizedURL(req.url || "/patterns");
 
   try {
     if (req.method === "GET" && url.pathname === "/patterns") {
       const provider = url.searchParams.get("provider");
       const country = url.searchParams.get("country");
-      const approved = [...store.patterns.values()].filter((entry) => {
+      const approved = (await activeStore.list()).filter((entry) => {
         return entry.approvalState === "approved" &&
           (!provider || entry.match?.provider === provider) &&
           (!country || entry.match?.countryCode === country);
@@ -20,26 +36,41 @@ export default async function handler(req, res) {
     if (req.method === "POST" && url.pathname === "/patterns/submissions") {
       const submission = await readJSON(req);
       validatePattern(submission.pattern);
+      const now = new Date().toISOString();
       const pattern = {
         ...submission.pattern,
         id: submission.pattern.id || crypto.randomUUID(),
+        source: "userSubmitted",
         approvalState: "pending",
-        updatedAt: new Date().toISOString()
+        updatedAt: now
       };
-      store.patterns.set(pattern.id, pattern);
+      await activeStore.set(pattern.id, pattern);
       return sendJSON(res, 202, { id: pattern.id, approvalState: pattern.approvalState });
+    }
+
+    if (req.method === "GET" && url.pathname === "/patterns/submissions") {
+      if (!isAuthorized(req)) {
+        return sendJSON(res, 401, { error: "unauthorized" });
+      }
+      const state = url.searchParams.get("state") || "pending";
+      const submissions = (await activeStore.list()).filter((entry) => entry.approvalState === state);
+      return sendJSON(res, 200, submissions);
     }
 
     const approvalMatch = url.pathname.match(/^\/patterns\/([^/]+)\/(approve|reject)$/);
     if (req.method === "POST" && approvalMatch) {
+      if (!isAuthorized(req)) {
+        return sendJSON(res, 401, { error: "unauthorized" });
+      }
       const [, id, action] = approvalMatch;
-      const pattern = store.patterns.get(id);
+      const pattern = await activeStore.get(id);
       if (!pattern) {
         return sendJSON(res, 404, { error: "pattern_not_found" });
       }
       pattern.approvalState = action === "approve" ? "approved" : "rejected";
+      pattern.source = action === "approve" ? "community" : pattern.source;
       pattern.updatedAt = new Date().toISOString();
-      store.patterns.set(id, pattern);
+      await activeStore.set(id, pattern);
       return sendJSON(res, 200, { id, approvalState: pattern.approvalState });
     }
 
@@ -53,7 +84,87 @@ export default async function handler(req, res) {
 }
 
 export function resetPatternStore() {
-  store.patterns.clear();
+  activeStore = memoryStore;
+  return activeStore.reset();
+}
+
+export function setPatternStore(store) {
+  activeStore = store;
+}
+
+function createDefaultStore() {
+  if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
+    return createVercelKVStore({
+      url: process.env.KV_REST_API_URL,
+      token: process.env.KV_REST_API_TOKEN
+    });
+  }
+  return memoryStore;
+}
+
+function createVercelKVStore({ url, token }) {
+  return {
+    async list() {
+      const result = await kvCommand(url, token, ["HGETALL", PATTERN_HASH_KEY]);
+      if (!result) {
+        return [];
+      }
+      if (Array.isArray(result)) {
+        const values = [];
+        for (let index = 1; index < result.length; index += 2) {
+          values.push(parsePattern(result[index]));
+        }
+        return values.filter(Boolean);
+      }
+      if (typeof result === "object") {
+        return Object.values(result).map(parsePattern).filter(Boolean);
+      }
+      return [];
+    },
+    async get(id) {
+      return parsePattern(await kvCommand(url, token, ["HGET", PATTERN_HASH_KEY, id]));
+    },
+    async set(id, pattern) {
+      await kvCommand(url, token, ["HSET", PATTERN_HASH_KEY, id, JSON.stringify(pattern)]);
+    }
+  };
+}
+
+async function kvCommand(url, token, command) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(command)
+  });
+  if (!response.ok) {
+    throw new Error("kv_request_failed");
+  }
+  const payload = await response.json();
+  if (payload.error) {
+    throw new Error("kv_command_failed");
+  }
+  return payload.result;
+}
+
+function parsePattern(value) {
+  if (!value) {
+    return null;
+  }
+  if (typeof value === "object") {
+    return value;
+  }
+  return JSON.parse(value);
+}
+
+function normalizedURL(rawURL) {
+  const url = new URL(rawURL, "http://localhost");
+  if (url.pathname.startsWith("/api/patterns")) {
+    url.pathname = url.pathname.replace(/^\/api\/patterns/, "/patterns");
+  }
+  return url;
 }
 
 async function readJSON(req) {
@@ -105,6 +216,15 @@ function rejectUnsafeValue(value) {
   if (patterns.some((pattern) => pattern.test(value))) {
     throw new Error("unsafe_pattern_content");
   }
+}
+
+function isAuthorized(req) {
+  const token = process.env.PATTERN_ADMIN_TOKEN;
+  if (!token) {
+    return false;
+  }
+  const header = req.headers?.authorization || req.headers?.Authorization;
+  return header === `Bearer ${token}`;
 }
 
 function sendJSON(res, status, body) {

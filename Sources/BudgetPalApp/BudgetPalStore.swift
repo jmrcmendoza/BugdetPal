@@ -24,6 +24,7 @@ struct BudgetPalLocalState: Codable, Equatable {
     var exchangeRateCache: ExchangeRateCache
     var approvedPatternCache: [ParserPattern]
     var pendingPatternContributionPrompts: [SanitizedPatternSubmission]
+    var merchantWatchlist: [MerchantWatchlistEntry]
 
     static func empty(calendar: Calendar = Calendar(identifier: .gregorian)) -> BudgetPalLocalState {
         let now = Date()
@@ -57,7 +58,8 @@ struct BudgetPalLocalState: Codable, Equatable {
             localAccount: LocalAccountState(),
             exchangeRateCache: ExchangeRateCache(),
             approvedPatternCache: [],
-            pendingPatternContributionPrompts: []
+            pendingPatternContributionPrompts: [],
+            merchantWatchlist: []
         )
     }
 
@@ -82,6 +84,7 @@ struct BudgetPalLocalState: Codable, Equatable {
         case exchangeRateCache
         case approvedPatternCache
         case pendingPatternContributionPrompts
+        case merchantWatchlist
     }
 
     init(
@@ -104,7 +107,8 @@ struct BudgetPalLocalState: Codable, Equatable {
         localAccount: LocalAccountState = LocalAccountState(),
         exchangeRateCache: ExchangeRateCache = ExchangeRateCache(),
         approvedPatternCache: [ParserPattern] = [],
-        pendingPatternContributionPrompts: [SanitizedPatternSubmission] = []
+        pendingPatternContributionPrompts: [SanitizedPatternSubmission] = [],
+        merchantWatchlist: [MerchantWatchlistEntry] = []
     ) {
         self.categories = categories
         self.budgetPeriod = budgetPeriod
@@ -126,6 +130,7 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.exchangeRateCache = exchangeRateCache
         self.approvedPatternCache = approvedPatternCache
         self.pendingPatternContributionPrompts = pendingPatternContributionPrompts
+        self.merchantWatchlist = merchantWatchlist
     }
 
     init(from decoder: Decoder) throws {
@@ -155,6 +160,10 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.pendingPatternContributionPrompts = try container.decodeIfPresent(
             [SanitizedPatternSubmission].self,
             forKey: .pendingPatternContributionPrompts
+        ) ?? []
+        self.merchantWatchlist = try container.decodeIfPresent(
+            [MerchantWatchlistEntry].self,
+            forKey: .merchantWatchlist
         ) ?? []
     }
 
@@ -235,7 +244,7 @@ final class BudgetPalStore: ObservableObject {
         exchangeRateClient: any ExchangeRateClient = FrankfurterExchangeRateClient(),
         gmailOAuthManager: any GmailOAuthManaging = NativeGmailOAuthManager(),
         gmailClient: any GmailClient = GmailAPIClient(),
-        sharedPatternService: any SharedPatternService = HTTPSharedPatternService(baseURL: nil),
+        sharedPatternService: any SharedPatternService = HTTPSharedPatternService(baseURL: BudgetPalConfiguration.sharedPatternsBaseURL),
         aiParsingClient: any AIEmailParsingClient = HTTPAIEmailParsingClient(endpointURL: BudgetPalConfiguration.aiParsingEndpointURL),
         aiAssistanceClient: any AIAssistanceClient = HTTPAIAssistanceClient(endpointURL: BudgetPalConfiguration.aiAssistanceEndpointURL),
         sessionDuration: TimeInterval = 30 * 24 * 60 * 60
@@ -297,8 +306,8 @@ final class BudgetPalStore: ObservableObject {
     }
 
     var temporaryGmailLastSyncCheckpoint: Date {
-        // Temporary testing checkpoint: keep Gmail scans anchored at May 1, 2026.
-        ISO8601DateFormatter().date(from: "2026-05-01T00:00:00Z")!
+        // Temporary testing checkpoint: keep Gmail scans anchored at April 20, 2026.
+        ISO8601DateFormatter().date(from: "2026-04-20T00:00:00Z")!
     }
 
     var temporaryGmailSyncBoundary: EmailSyncBoundary {
@@ -308,7 +317,7 @@ final class BudgetPalStore: ObservableObject {
             endDate: Date(),
             includedLabelIDs: [],
             excludedLabelIDs: ["TRASH", "SPAM"],
-            providerQuery: "after:2026/4/30",
+            providerQuery: "after:2026/4/19",
             maxMessages: 500
         )
     }
@@ -838,25 +847,33 @@ final class BudgetPalStore: ObservableObject {
                 parserPatterns: state.approvedPatternCache
             )
             let report = try await pipeline.scanWithReport(boundary: temporaryGmailSyncBoundary)
-            let proposals = report.proposals
+            var aiReport = GmailAIWatchlistReport()
+            let aiProposals = await aiFallbackProposals(
+                from: report.aiFallbackEnvelopes,
+                report: &aiReport
+            )
+            let proposals = report.proposals + aiProposals
             for proposal in proposals {
                 _ = try state.reviewQueue.enqueue(proposal)
             }
             if proposals.isEmpty {
                 if report.fetchedMessages == 0 {
-                    lastGmailSyncStatus = "Gmail returned 0 messages since May 1."
+                    lastGmailSyncStatus = "Gmail returned 0 messages since April 20."
                 } else if report.includedCandidates == 0 {
                     lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; none matched finance keywords."
                 } else if report.skippedMissingAmount > 0 {
-                    lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; bill-like matches were missing an amount in the email body."
+                    lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; bill-like matches were missing an amount or due date in the email body."
                 } else if report.skippedNonBill > 0 {
                     lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; non-bill matches were ignored."
                 } else {
                     lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; no new bill proposals."
                 }
             } else {
-                lastGmailSyncStatus = "Found \(proposals.count) proposed bill\(proposals.count == 1 ? "" : "s") from \(report.fetchedMessages) Gmail message\(report.fetchedMessages == 1 ? "" : "s")."
+                lastGmailSyncStatus = "Found \(proposals.count) proposed record\(proposals.count == 1 ? "" : "s") from \(report.fetchedMessages) Gmail message\(report.fetchedMessages == 1 ? "" : "s")."
                 lastError = nil
+            }
+            if let detail = aiReport.statusDetail {
+                lastGmailSyncStatus = [lastGmailSyncStatus, detail].compactMap { $0 }.joined(separator: " ")
             }
             save()
         } catch OAuthConnectionFailure.expiredToken {
@@ -874,6 +891,210 @@ final class BudgetPalStore: ObservableObject {
             lastError = "Could not sync Gmail."
             save()
         }
+    }
+
+    private struct GmailAIWatchlistReport {
+        var parsed = 0
+        var added = 0
+        var skippedDuplicates = 0
+        var skippedUnparseable = 0
+        var skippedDisabled = 0
+
+        var statusDetail: String? {
+            let parts = [
+                parsed > 0 ? "AI checked \(parsed) watched merchant email\(parsed == 1 ? "" : "s")." : nil,
+                added > 0 ? "AI added \(added)." : nil,
+                skippedDuplicates > 0 ? "Skipped \(skippedDuplicates) duplicate\(skippedDuplicates == 1 ? "" : "s")." : nil,
+                skippedUnparseable > 0 ? "Skipped \(skippedUnparseable) unparseable." : nil,
+                skippedDisabled > 0 ? "Skipped \(skippedDisabled) watched merchant email\(skippedDisabled == 1 ? "" : "s") because OpenAI automations are off." : nil
+            ].compactMap { $0 }
+            return parts.isEmpty ? nil : parts.joined(separator: " ")
+        }
+    }
+
+    private func aiFallbackProposals(
+        from envelopes: [GmailMessageEnvelope],
+        report: inout GmailAIWatchlistReport
+    ) async -> [ProposedFinancialRecord] {
+        var proposals: [ProposedFinancialRecord] = []
+        for envelope in envelopes {
+            guard let watchlistEntry = watchedMerchant(for: envelope.candidate.source.senderDomain) else {
+                continue
+            }
+            guard state.aiParsingSettings.isEnabled else {
+                report.skippedDisabled += 1
+                continue
+            }
+            report.parsed += 1
+            do {
+                let response = try await aiParsingClient.parse(aiEmailParsingRequest(
+                    for: envelope,
+                    watchlistEntry: watchlistEntry
+                ))
+                guard let proposal = try validatedAIProposal(
+                    response,
+                    source: envelope.candidate.source,
+                    watchlistEntry: watchlistEntry
+                ) else {
+                    report.skippedUnparseable += 1
+                    continue
+                }
+                if isDuplicateAIProposal(proposal, pendingNewProposals: proposals) {
+                    report.skippedDuplicates += 1
+                    continue
+                }
+                proposals.append(proposal)
+                report.added += 1
+            } catch {
+                report.skippedUnparseable += 1
+            }
+        }
+        return proposals
+    }
+
+    private func aiEmailParsingRequest(
+        for envelope: GmailMessageEnvelope,
+        watchlistEntry: MerchantWatchlistEntry
+    ) -> AIEmailParsingRequest {
+        let defaultCategoryName = state.categories.first { $0.id == watchlistEntry.defaultCategoryID }?.name
+        return AIEmailParsingRequest(
+            source: envelope.candidate.source,
+            senderDomain: envelope.candidate.source.senderDomain,
+            subjectExcerpt: String(envelope.candidate.subject.prefix(240)),
+            snippetExcerpt: envelope.candidate.snippet.map { String($0.prefix(240)) },
+            bodyExcerpt: String(envelope.content.bodyText.prefix(4000)),
+            deterministicKindHint: nil,
+            matchedBillContext: nil,
+            watchedMerchantContext: AIEmailParsingRequest.WatchedMerchantContext(
+                displayName: watchlistEntry.displayName,
+                defaultCategoryName: defaultCategoryName,
+                allowedRecordKinds: watchlistEntry.allowedRecordKinds,
+                currencyCode: homeCurrencyCode,
+                categoryNames: state.categories.map(\.name)
+            )
+        )
+    }
+
+    private func validatedAIProposal(
+        _ response: AIEmailParsingResponse,
+        source: EmailMessageSourceReference,
+        watchlistEntry: MerchantWatchlistEntry
+    ) throws -> ProposedFinancialRecord? {
+        guard watchlistEntry.allowedRecordKinds.contains(response.kind),
+              response.kind == .expense || response.kind == .bill,
+              response.amount != nil,
+              response.merchantOrPayee?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
+              response.occurredAt != nil || response.dueDate != nil,
+              response.confidence.score >= 0.7 else {
+            return nil
+        }
+
+        var proposal = try response.proposedRecord(source: source)
+        if proposal.kind == .expense {
+            let defaultCategoryName = state.categories.first { $0.id == watchlistEntry.defaultCategoryID }?.name
+            proposal.categoryHint = proposal.categoryHint ?? defaultCategoryName
+            proposal.paymentState = nil
+            proposal.billAmountType = nil
+            proposal.billSpendingTreatment = nil
+        } else if proposal.kind == .bill {
+            proposal.paymentState = proposal.paymentState ?? .unpaid
+            proposal.billAmountType = proposal.billAmountType ?? .variableEstimate
+            proposal.billSpendingTreatment = proposal.billSpendingTreatment ?? .countsAsBill
+        }
+        return proposal
+    }
+
+    private func watchedMerchant(for senderDomain: String?) -> MerchantWatchlistEntry? {
+        guard let senderDomain = senderDomain?.lowercased() else { return nil }
+        return state.merchantWatchlist.first { entry in
+            entry.isEnabled &&
+                (senderDomain == entry.senderDomain || senderDomain.hasSuffix(".\(entry.senderDomain)"))
+        }
+    }
+
+    private func isDuplicateAIProposal(
+        _ proposal: ProposedFinancialRecord,
+        pendingNewProposals: [ProposedFinancialRecord]
+    ) -> Bool {
+        if state.reviewQueue.confirmedSourceFingerprints.contains(proposal.source.stableMessageFingerprint) {
+            return true
+        }
+
+        let pending = state.reviewQueue.items
+            .filter { $0.proposal.reviewState == .pending }
+            .map(\.proposal) + pendingNewProposals
+        if pending.contains(where: { aiDuplicate($0, proposal) }) {
+            return true
+        }
+
+        switch proposal.kind {
+        case .expense:
+            return state.expenses.contains { expense in
+                trustedDuplicate(
+                    kind: .expense,
+                    name: expense.name,
+                    amount: expense.amount,
+                    date: expense.spentAt,
+                    proposal: proposal
+                )
+            }
+        case .bill:
+            return state.bills.contains { bill in
+                trustedDuplicate(
+                    kind: .bill,
+                    name: bill.name,
+                    amount: bill.amount,
+                    date: bill.dueDate,
+                    proposal: proposal
+                )
+            }
+        case .income, .payment, .refund:
+            return true
+        }
+    }
+
+    private func aiDuplicate(_ existing: ProposedFinancialRecord, _ candidate: ProposedFinancialRecord) -> Bool {
+        guard existing.kind == candidate.kind,
+              existing.source.senderDomain == candidate.source.senderDomain else {
+            return false
+        }
+        if let reference = candidate.transactionReference,
+           let existingReference = existing.transactionReference,
+           !reference.isEmpty,
+           reference == existingReference {
+            return true
+        }
+        guard let existingAmount = existing.amount,
+              let candidateAmount = candidate.amount,
+              existingAmount == candidateAmount,
+              normalizedMerchant(existing.merchantOrPayee) == normalizedMerchant(candidate.merchantOrPayee),
+              let existingDate = existing.occurredAt ?? existing.dueDate,
+              let candidateDate = candidate.occurredAt ?? candidate.dueDate else {
+            return false
+        }
+        return abs(existingDate.timeIntervalSince(candidateDate)) <= 48 * 60 * 60
+    }
+
+    private func trustedDuplicate(
+        kind: ProposedRecordKind,
+        name: String,
+        amount: Money,
+        date: Date,
+        proposal: ProposedFinancialRecord
+    ) -> Bool {
+        guard proposal.kind == kind,
+              proposal.amount == amount,
+              normalizedMerchant(proposal.merchantOrPayee) == normalizedMerchant(name),
+              let proposalDate = proposal.occurredAt ?? proposal.dueDate else {
+            return false
+        }
+        return abs(date.timeIntervalSince(proposalDate)) <= 48 * 60 * 60
+    }
+
+    private func normalizedMerchant(_ value: String?) -> String {
+        (value ?? "")
+            .lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: "", options: .regularExpression)
     }
 
     func syncSharedPatterns(countryCode: String = "PH") async {
@@ -895,6 +1116,7 @@ final class BudgetPalStore: ObservableObject {
         }
         do {
             try await sharedPatternService.submitPatternContribution(submission)
+            addLocalPattern(from: submission.pattern)
             state.pendingPatternContributionPrompts.removeAll { $0.id == submissionID }
             lastError = nil
             save()
@@ -903,9 +1125,90 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
+    private func addLocalPattern(from pattern: ParserPattern) {
+        guard let localPattern = try? ParserPattern(
+            id: pattern.id,
+            version: pattern.version,
+            match: pattern.match,
+            extraction: pattern.extraction,
+            source: .local,
+            approvalState: .local,
+            confidence: pattern.confidence,
+            createdAt: pattern.createdAt,
+            updatedAt: Date()
+        ) else {
+            return
+        }
+        state.approvedPatternCache.removeAll { existing in
+            existing.match.provider == localPattern.match.provider &&
+                existing.match.senderDomain == localPattern.match.senderDomain &&
+                existing.extraction.recordKind == localPattern.extraction.recordKind
+        }
+        state.approvedPatternCache.append(localPattern)
+    }
+
     func dismissPatternContribution(_ submissionID: UUID) {
         state.pendingPatternContributionPrompts.removeAll { $0.id == submissionID }
         lastError = nil
+        save()
+    }
+
+    func addMerchantWatchlistEntry(
+        senderDomain: String,
+        displayName: String,
+        defaultCategoryID: UUID,
+        allowedRecordKinds: [ProposedRecordKind],
+        isEnabled: Bool
+    ) {
+        do {
+            let entry = try MerchantWatchlistEntry(
+                senderDomain: senderDomain,
+                displayName: displayName,
+                defaultCategoryID: defaultCategoryID,
+                allowedRecordKinds: allowedRecordKinds,
+                isEnabled: isEnabled
+            )
+            state.merchantWatchlist.removeAll { $0.senderDomain == entry.senderDomain }
+            state.merchantWatchlist.append(entry)
+            state.merchantWatchlist.sort { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+            lastError = nil
+            save()
+        } catch {
+            lastError = "Could not save watched merchant."
+        }
+    }
+
+    func updateMerchantWatchlistEntry(
+        id: UUID,
+        senderDomain: String,
+        displayName: String,
+        defaultCategoryID: UUID,
+        allowedRecordKinds: [ProposedRecordKind],
+        isEnabled: Bool
+    ) {
+        guard let index = state.merchantWatchlist.firstIndex(where: { $0.id == id }) else { return }
+        do {
+            let existing = state.merchantWatchlist[index]
+            state.merchantWatchlist[index] = try MerchantWatchlistEntry(
+                id: id,
+                senderDomain: senderDomain,
+                displayName: displayName,
+                defaultCategoryID: defaultCategoryID,
+                allowedRecordKinds: allowedRecordKinds,
+                isEnabled: isEnabled,
+                createdAt: existing.createdAt,
+                updatedAt: Date()
+            )
+            state.merchantWatchlist.sort { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+            lastError = nil
+            save()
+        } catch {
+            lastError = "Could not update watched merchant."
+        }
+    }
+
+    func deleteMerchantWatchlistEntries(at offsets: IndexSet) {
+        state.merchantWatchlist.removeOffsets(offsets)
         save()
     }
 
