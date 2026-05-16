@@ -25,6 +25,7 @@ struct BudgetPalLocalState: Codable, Equatable {
     var approvedPatternCache: [ParserPattern]
     var pendingPatternContributionPrompts: [SanitizedPatternSubmission]
     var merchantWatchlist: [MerchantWatchlistEntry]
+    var aiBetaAccess: AIBetaAccessState
 
     static func empty(calendar: Calendar = Calendar(identifier: .gregorian)) -> BudgetPalLocalState {
         let now = Date()
@@ -59,7 +60,8 @@ struct BudgetPalLocalState: Codable, Equatable {
             exchangeRateCache: ExchangeRateCache(),
             approvedPatternCache: [],
             pendingPatternContributionPrompts: [],
-            merchantWatchlist: []
+            merchantWatchlist: [],
+            aiBetaAccess: AIBetaAccessState()
         )
     }
 
@@ -85,6 +87,7 @@ struct BudgetPalLocalState: Codable, Equatable {
         case approvedPatternCache
         case pendingPatternContributionPrompts
         case merchantWatchlist
+        case aiBetaAccess
     }
 
     init(
@@ -108,7 +111,8 @@ struct BudgetPalLocalState: Codable, Equatable {
         exchangeRateCache: ExchangeRateCache = ExchangeRateCache(),
         approvedPatternCache: [ParserPattern] = [],
         pendingPatternContributionPrompts: [SanitizedPatternSubmission] = [],
-        merchantWatchlist: [MerchantWatchlistEntry] = []
+        merchantWatchlist: [MerchantWatchlistEntry] = [],
+        aiBetaAccess: AIBetaAccessState = AIBetaAccessState()
     ) {
         self.categories = categories
         self.budgetPeriod = budgetPeriod
@@ -131,6 +135,7 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.approvedPatternCache = approvedPatternCache
         self.pendingPatternContributionPrompts = pendingPatternContributionPrompts
         self.merchantWatchlist = merchantWatchlist
+        self.aiBetaAccess = aiBetaAccess
     }
 
     init(from decoder: Decoder) throws {
@@ -165,6 +170,7 @@ struct BudgetPalLocalState: Codable, Equatable {
             [MerchantWatchlistEntry].self,
             forKey: .merchantWatchlist
         ) ?? []
+        self.aiBetaAccess = try container.decodeIfPresent(AIBetaAccessState.self, forKey: .aiBetaAccess) ?? AIBetaAccessState()
     }
 
     private static func fallbackPeriod(now: Date) -> BudgetPeriod {
@@ -232,6 +238,7 @@ final class BudgetPalStore: ObservableObject {
     private let gmailOAuthManager: any GmailOAuthManaging
     private let gmailClient: any GmailClient
     private let sharedPatternService: any SharedPatternService
+    private let aiFeatureFlagClient: any AIBetaFeatureFlagClient
     private let aiParsingClient: any AIEmailParsingClient
     private let aiAssistanceClient: any AIAssistanceClient
     private let sessionDuration: TimeInterval
@@ -245,6 +252,7 @@ final class BudgetPalStore: ObservableObject {
         gmailOAuthManager: any GmailOAuthManaging = NativeGmailOAuthManager(),
         gmailClient: any GmailClient = GmailAPIClient(),
         sharedPatternService: any SharedPatternService = HTTPSharedPatternService(baseURL: BudgetPalConfiguration.sharedPatternsBaseURL),
+        aiFeatureFlagClient: any AIBetaFeatureFlagClient = HTTPAIBetaFeatureFlagClient(endpointURL: BudgetPalConfiguration.featureFlagsEndpointURL),
         aiParsingClient: any AIEmailParsingClient = HTTPAIEmailParsingClient(endpointURL: BudgetPalConfiguration.aiParsingEndpointURL),
         aiAssistanceClient: any AIAssistanceClient = HTTPAIAssistanceClient(endpointURL: BudgetPalConfiguration.aiAssistanceEndpointURL),
         sessionDuration: TimeInterval = 30 * 24 * 60 * 60
@@ -257,6 +265,7 @@ final class BudgetPalStore: ObservableObject {
         self.gmailOAuthManager = gmailOAuthManager
         self.gmailClient = gmailClient
         self.sharedPatternService = sharedPatternService
+        self.aiFeatureFlagClient = aiFeatureFlagClient
         self.aiParsingClient = aiParsingClient
         self.aiAssistanceClient = aiAssistanceClient
         self.sessionDuration = sessionDuration
@@ -295,6 +304,22 @@ final class BudgetPalStore: ObservableObject {
 
     var homeCurrencyCode: String {
         state.localAccount.homeCurrencyCode
+    }
+
+    var hasAIBetaAccess: Bool {
+        state.aiBetaAccess.flags.aiBetaEnabled
+    }
+
+    var canUseAI: Bool {
+        state.aiParsingSettings.isEnabled && hasAIBetaAccess
+    }
+
+    var canUseAIParsing: Bool {
+        canUseAI && state.aiBetaAccess.flags.aiParsingEnabled
+    }
+
+    var canUseAIAssist: Bool {
+        canUseAI && state.aiBetaAccess.flags.aiAssistEnabled
     }
 
     var configuredAIParsingEndpointURL: URL? {
@@ -588,8 +613,8 @@ final class BudgetPalStore: ObservableObject {
     }
 
     func draftRecordFromText(_ text: String, preferredKind: ProposedRecordKind?) async -> AIRecordDraft? {
-        guard state.aiParsingSettings.isEnabled else {
-            lastError = "Enable OpenAI automations before using AI assistance."
+        guard canUseAIAssist else {
+            lastError = aiAccessErrorMessage
             return nil
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -608,7 +633,8 @@ final class BudgetPalStore: ObservableObject {
                 text: trimmed,
                 preferredKind: preferredKind,
                 currencyCode: homeCurrencyCode,
-                categoryNames: categories.map(\.name)
+                categoryNames: categories.map(\.name),
+                identityToken: state.aiBetaAccess.identity?.identityToken
             ))
             lastError = nil
             return sanitizedDraft(draft, referenceDate: Date())
@@ -650,8 +676,8 @@ final class BudgetPalStore: ObservableObject {
     }
 
     func suggestExpenseCategory(name: String, amountText: String, currencyCode: String) async -> UUID? {
-        guard state.aiParsingSettings.isEnabled else {
-            lastError = "Enable OpenAI automations before using AI assistance."
+        guard canUseAIAssist else {
+            lastError = aiAccessErrorMessage
             return nil
         }
         do {
@@ -661,7 +687,8 @@ final class BudgetPalStore: ObservableObject {
             let suggestion = try await aiAssistanceClient.suggestCategory(AICategorySuggestionRequest(
                 expenseName: name,
                 amount: amount,
-                categoryNames: expenseCategories.map(\.name)
+                categoryNames: expenseCategories.map(\.name),
+                identityToken: state.aiBetaAccess.identity?.identityToken
             ))
             guard let categoryName = suggestion.categoryName,
                   let category = expenseCategories.first(where: { $0.name.caseInsensitiveCompare(categoryName) == .orderedSame }) else {
@@ -676,8 +703,8 @@ final class BudgetPalStore: ObservableObject {
     }
 
     func recurringSuggestionsFromTrustedRecords() async -> [AIRecurringSuggestion] {
-        guard state.aiParsingSettings.isEnabled else {
-            lastError = "Enable OpenAI automations before using AI assistance."
+        guard canUseAIAssist else {
+            lastError = aiAccessErrorMessage
             return []
         }
         let summaries =
@@ -685,7 +712,10 @@ final class BudgetPalStore: ObservableObject {
             state.bills.map { AITrustedRecordSummary(id: $0.id, kind: .bill, name: $0.name, amount: $0.amount, date: $0.dueDate) } +
             state.expenses.map { AITrustedRecordSummary(id: $0.id, kind: .expense, name: $0.name, amount: $0.amount, date: $0.spentAt) }
         do {
-            let suggestions = try await aiAssistanceClient.suggestRecurringRecords(AIRecurringSuggestionRequest(records: summaries))
+            let suggestions = try await aiAssistanceClient.suggestRecurringRecords(AIRecurringSuggestionRequest(
+                records: summaries,
+                identityToken: state.aiBetaAccess.identity?.identityToken
+            ))
             lastError = nil
             return suggestions
         } catch {
@@ -695,8 +725,8 @@ final class BudgetPalStore: ObservableObject {
     }
 
     func summarizeInsightWithAI(_ insight: BudgetInsight) async -> AIInsightSummary? {
-        guard state.aiParsingSettings.isEnabled else {
-            lastError = "Enable OpenAI automations before using AI assistance."
+        guard canUseAIAssist else {
+            lastError = aiAccessErrorMessage
             return nil
         }
         do {
@@ -705,7 +735,8 @@ final class BudgetPalStore: ObservableObject {
                 summary: insight.summary,
                 explanation: insight.detail.explanation,
                 calculationInputs: insight.detail.calculationInputs,
-                sourceRecordNames: insight.detail.sourceRecords.map(\.displayName)
+                sourceRecordNames: insight.detail.sourceRecords.map(\.displayName),
+                identityToken: state.aiBetaAccess.identity?.identityToken
             ))
             lastError = nil
             return summary
@@ -906,7 +937,7 @@ final class BudgetPalStore: ObservableObject {
                 added > 0 ? "AI added \(added)." : nil,
                 skippedDuplicates > 0 ? "Skipped \(skippedDuplicates) duplicate\(skippedDuplicates == 1 ? "" : "s")." : nil,
                 skippedUnparseable > 0 ? "Skipped \(skippedUnparseable) unparseable." : nil,
-                skippedDisabled > 0 ? "Skipped \(skippedDisabled) watched merchant email\(skippedDisabled == 1 ? "" : "s") because OpenAI automations are off." : nil
+                skippedDisabled > 0 ? "Skipped \(skippedDisabled) watched merchant email\(skippedDisabled == 1 ? "" : "s") because AI beta access is disabled." : nil
             ].compactMap { $0 }
             return parts.isEmpty ? nil : parts.joined(separator: " ")
         }
@@ -921,7 +952,7 @@ final class BudgetPalStore: ObservableObject {
             guard let watchlistEntry = watchedMerchant(for: envelope.candidate.source.senderDomain) else {
                 continue
             }
-            guard state.aiParsingSettings.isEnabled else {
+            guard canUseAIParsing else {
                 report.skippedDisabled += 1
                 continue
             }
@@ -971,7 +1002,8 @@ final class BudgetPalStore: ObservableObject {
                 allowedRecordKinds: watchlistEntry.allowedRecordKinds,
                 currencyCode: homeCurrencyCode,
                 categoryNames: state.categories.map(\.name)
-            )
+            ),
+            identityToken: state.aiBetaAccess.identity?.identityToken
         )
     }
 
@@ -1258,6 +1290,14 @@ final class BudgetPalStore: ObservableObject {
     }
 
     func setOpenAIAutomationsEnabled(_ enabled: Bool) {
+        guard !enabled || hasAIBetaAccess else {
+            state.aiParsingSettings.isEnabled = false
+            state.aiParsingSettings.userConsentedAt = nil
+            state.aiParsingSettings.endpointURL = nil
+            lastError = aiAccessErrorMessage
+            save()
+            return
+        }
         state.aiParsingSettings.isEnabled = enabled
         state.aiParsingSettings.userConsentedAt = enabled ? Date() : nil
         state.aiParsingSettings.endpointURL = enabled ? BudgetPalConfiguration.aiAssistanceEndpointURL : nil
@@ -1274,6 +1314,67 @@ final class BudgetPalStore: ObservableObject {
             lastError = "Could not update AI parsing setting."
         }
         save()
+    }
+
+    func completeAIBetaSignIn(appleUserID: String, identityToken: String, email: String? = nil) async {
+        state.aiBetaAccess.identity = AIBetaIdentity(
+            appleUserID: appleUserID,
+            identityToken: identityToken,
+            email: email
+        )
+        save()
+        await refreshAIBetaFeatureFlags()
+    }
+
+    func refreshAIBetaFeatureFlags() async {
+        do {
+            let flags = try await aiFeatureFlagClient.fetchFeatureFlags(
+                identityToken: state.aiBetaAccess.identity?.identityToken
+            )
+            state.aiBetaAccess.flags = flags
+            state.aiBetaAccess.lastCheckedAt = Date()
+            if !flags.aiBetaEnabled {
+                state.aiParsingSettings.isEnabled = false
+                state.aiParsingSettings.userConsentedAt = nil
+                state.aiParsingSettings.endpointURL = nil
+            }
+            lastError = nil
+            save()
+        } catch {
+            state.aiBetaAccess.flags = AIBetaFeatureFlags(reason: "feature_flags_unavailable")
+            state.aiBetaAccess.lastCheckedAt = Date()
+            state.aiParsingSettings.isEnabled = false
+            state.aiParsingSettings.userConsentedAt = nil
+            state.aiParsingSettings.endpointURL = nil
+            save()
+            lastError = "Could not refresh AI beta access."
+        }
+    }
+
+    func signOutAIBeta() {
+        state.aiBetaAccess = AIBetaAccessState()
+        state.aiParsingSettings.isEnabled = false
+        state.aiParsingSettings.userConsentedAt = nil
+        state.aiParsingSettings.endpointURL = nil
+        save()
+    }
+
+    func applyAIBetaFeatureFlags(_ flags: AIBetaFeatureFlags) {
+        state.aiBetaAccess.flags = flags
+        state.aiBetaAccess.lastCheckedAt = Date()
+        if !flags.aiBetaEnabled {
+            state.aiParsingSettings.isEnabled = false
+            state.aiParsingSettings.userConsentedAt = nil
+            state.aiParsingSettings.endpointURL = nil
+        }
+        save()
+    }
+
+    private var aiAccessErrorMessage: String {
+        if !hasAIBetaAccess {
+            return "AI beta access is invite-only."
+        }
+        return "Enable OpenAI automations before using AI assistance."
     }
 
     func disconnectGmail() {

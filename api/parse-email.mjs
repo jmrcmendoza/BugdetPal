@@ -1,3 +1,5 @@
+import { requireAIBetaEntitlement } from "./feature-flags.mjs";
+
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 
 const responseSchema = {
@@ -70,16 +72,20 @@ export default async function handler(req, res) {
     return sendJSON(res, 405, { error: "method_not_allowed" });
   }
 
-  if (!process.env.OPENAI_API_KEY) {
-    return sendJSON(res, 500, { error: "missing_openai_api_key" });
-  }
-
   let payload;
   try {
     payload = await readJSON(req);
     validatePayload(payload);
   } catch {
     return sendJSON(res, 400, { error: "invalid_parse_email_request" });
+  }
+
+  if (!(await requireAIBetaEntitlement(payload.identityToken, "aiParsingEnabled"))) {
+    return sendJSON(res, 403, { error: "ai_beta_not_enabled" });
+  }
+
+  if (!process.env.OPENAI_API_KEY) {
+    return sendJSON(res, 500, { error: "missing_openai_api_key" });
   }
 
   try {

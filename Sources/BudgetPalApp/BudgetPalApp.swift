@@ -1,4 +1,5 @@
 import BudgetPalCore
+import AuthenticationServices
 import SwiftUI
 
 @main
@@ -646,10 +647,46 @@ private struct SettingsView: View {
                         get: { store.state.preferences.gmailSyncEnabled },
                         set: { store.setGmailSyncEnabled($0) }
                     ))
-                    Toggle("OpenAI automations", isOn: Binding(
-                        get: { store.state.aiParsingSettings.isEnabled },
-                        set: { store.setOpenAIAutomationsEnabled($0) }
-                    ))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("AI Beta Access")
+                            .font(.headline)
+                        if store.hasAIBetaAccess {
+                            Text("Enabled for this Apple ID.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Toggle("OpenAI automations", isOn: Binding(
+                                get: { store.state.aiParsingSettings.isEnabled },
+                                set: { store.setOpenAIAutomationsEnabled($0) }
+                            ))
+                            Button("Refresh AI access") {
+                                Task { await store.refreshAIBetaFeatureFlags() }
+                            }
+                            Button("Sign out of AI beta", role: .destructive) {
+                                store.signOutAIBeta()
+                            }
+                        } else {
+                            Text("Invite-only beta. Gmail shared-pattern parsing remains available without AI access.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            SignInWithAppleButton(.signIn) { request in
+                                request.requestedScopes = [.email]
+                            } onCompletion: { result in
+                                if case let .success(authorization) = result,
+                                   let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                                   let tokenData = credential.identityToken,
+                                   let token = String(data: tokenData, encoding: .utf8) {
+                                    Task {
+                                        await store.completeAIBetaSignIn(
+                                            appleUserID: credential.user,
+                                            identityToken: token,
+                                            email: credential.email
+                                        )
+                                    }
+                                }
+                            }
+                            .frame(height: 44)
+                        }
+                    }
                 }
 
                 Section("Gmail") {
@@ -882,7 +919,7 @@ private struct InsightDetailView: View {
                 Text(insight.detail.explanation)
                     .foregroundStyle(.secondary)
             }
-            if store.state.aiParsingSettings.isEnabled {
+            if store.canUseAIAssist {
                 Section("AI Explanation") {
                     if let aiSummary {
                         Text(aiSummary.text)
@@ -1044,7 +1081,7 @@ private struct IncomeFormView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if store.state.aiParsingSettings.isEnabled && income == nil {
+                if store.canUseAIAssist && income == nil {
                     Section("AI Assistance") {
                         TextField("e.g. salary 50000 every month", text: $draftText)
                         Button(isDrafting ? "Drafting..." : "Draft from text") {
@@ -1129,7 +1166,7 @@ private struct BillFormView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if store.state.aiParsingSettings.isEnabled && bill == nil {
+                if store.canUseAIAssist && bill == nil {
                     Section("AI Assistance") {
                         TextField("e.g. BPI card varies due every 20th", text: $draftText)
                         Button(isDrafting ? "Drafting..." : "Draft from text") {
@@ -1255,7 +1292,7 @@ private struct ExpenseFormView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if store.state.aiParsingSettings.isEnabled && expense == nil {
+                if store.canUseAIAssist && expense == nil {
                     Section("AI Assistance") {
                         TextField("e.g. groceries 850 today", text: $draftText)
                         Button(isDrafting ? "Drafting..." : "Draft from text") {

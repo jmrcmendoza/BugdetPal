@@ -1,10 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import parseEmail from "../api/parse-email.mjs";
+import featureFlags, { resetAIBetaWhitelistStore, setAppleIdentityVerifier } from "../api/feature-flags.mjs";
+
+test("parse-email rejects non-entitled requests before OpenAI", async () => {
+  const originalKey = process.env.OPENAI_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.OPENAI_API_KEY = "test-key";
+  resetAIBetaWhitelistStore();
+  setAppleIdentityVerifier(async () => {
+    throw new Error("invalid_token");
+  });
+  let calledOpenAI = false;
+  globalThis.fetch = async () => {
+    calledOpenAI = true;
+    return Response.json({});
+  };
+
+  const res = createResponse();
+  await parseEmail(createRequest({ identityToken: undefined }), res);
+
+  assert.equal(res.statusCode, 403);
+  assert.deepEqual(JSON.parse(res.body), { error: "ai_beta_not_enabled" });
+  assert.equal(calledOpenAI, false);
+
+  globalThis.fetch = originalFetch;
+  restoreEnv("OPENAI_API_KEY", originalKey);
+});
 
 test("parse-email rejects requests when the OpenAI key is missing", async () => {
   const originalKey = process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_API_KEY;
+  await enableAIBeta();
 
   const res = createResponse();
   await parseEmail(createRequest(), res);
@@ -19,6 +46,7 @@ test("parse-email calls Responses API and returns Swift-compatible JSON", async 
   const originalKey = process.env.OPENAI_API_KEY;
   const originalFetch = globalThis.fetch;
   process.env.OPENAI_API_KEY = "test-key";
+  await enableAIBeta();
 
   globalThis.fetch = async (_url, init) => {
     const request = JSON.parse(init.body);
@@ -81,6 +109,7 @@ test("parse-email accepts watched merchant expense context", async () => {
   const originalKey = process.env.OPENAI_API_KEY;
   const originalFetch = globalThis.fetch;
   process.env.OPENAI_API_KEY = "test-key";
+  await enableAIBeta();
 
   globalThis.fetch = async (_url, init) => {
     const request = JSON.parse(init.body);
@@ -141,6 +170,7 @@ test("parse-email rejects unsupported AI result kinds", async () => {
   const originalKey = process.env.OPENAI_API_KEY;
   const originalFetch = globalThis.fetch;
   process.env.OPENAI_API_KEY = "test-key";
+  await enableAIBeta();
 
   globalThis.fetch = async () => Response.json({
     output_text: JSON.stringify({
@@ -183,6 +213,7 @@ function createRequest(overrides = {}) {
       snippetExcerpt: "Statement available",
       bodyExcerpt: "Your BPI Credit Card statement balance is PHP 1,420.50.",
       deterministicKindHint: "bill",
+      identityToken: "valid-token",
       matchedBillContext: {
         billID: "A8DC8CA7-4437-407F-B7D9-3E8F5B35DCEB",
         name: "BPI Credit Card",
@@ -193,6 +224,25 @@ function createRequest(overrides = {}) {
       ...overrides
     }
   };
+}
+
+async function enableAIBeta() {
+  const originalAdminToken = process.env.ADMIN_TOKEN;
+  process.env.ADMIN_TOKEN = "test-admin-token";
+  resetAIBetaWhitelistStore();
+  setAppleIdentityVerifier(async () => ({ sub: "apple-user", email: "tester@example.com" }));
+  const res = createResponse();
+  await featureFlags({
+    method: "POST",
+    url: "/admin/ai-whitelist",
+    headers: { authorization: "Bearer test-admin-token" },
+    body: {
+      appleUserID: "apple-user",
+      features: ["aiParsing", "aiAssist"]
+    }
+  }, res);
+  assert.equal(res.statusCode, 201);
+  restoreEnv("ADMIN_TOKEN", originalAdminToken);
 }
 
 function createResponse() {

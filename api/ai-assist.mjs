@@ -1,3 +1,5 @@
+import { requireAIBetaEntitlement } from "./feature-flags.mjs";
+
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 
 const schemas = {
@@ -75,10 +77,6 @@ export default async function handler(req, res) {
     return sendJSON(res, 405, { error: "method_not_allowed" });
   }
 
-  if (!process.env.OPENAI_API_KEY) {
-    return sendJSON(res, 500, { error: "missing_openai_api_key" });
-  }
-
   let payload;
   try {
     payload = await readJSON(req);
@@ -88,6 +86,14 @@ export default async function handler(req, res) {
       error: "invalid_ai_assist_request",
       reason: error instanceof Error ? error.message : "unknown"
     });
+  }
+
+  if (!(await requireAIBetaEntitlement(payload.payload?.identityToken, "aiAssistEnabled"))) {
+    return sendJSON(res, 403, { error: "ai_beta_not_enabled" });
+  }
+
+  if (!process.env.OPENAI_API_KEY) {
+    return sendJSON(res, 500, { error: "missing_openai_api_key" });
   }
 
   try {

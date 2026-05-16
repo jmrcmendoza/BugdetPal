@@ -16,6 +16,8 @@ enum BudgetPalConfiguration {
     static let productionAIAssistanceEndpointURL = URL(string: "https://budgetpal.vercel.app/api/ai-assist")!
     static let debugSharedPatternsBaseURL = URL(string: "http://127.0.0.1:8787")!
     static let productionSharedPatternsBaseURL = URL(string: "https://budgetpal.vercel.app/api")!
+    static let debugFeatureFlagsEndpointURL = URL(string: "http://127.0.0.1:8787/feature-flags")!
+    static let productionFeatureFlagsEndpointURL = URL(string: "https://budgetpal.vercel.app/api/feature-flags")!
 
     static var gmailOAuthConfiguration: GmailOAuthConfiguration {
         GmailOAuthConfiguration(
@@ -44,6 +46,10 @@ enum BudgetPalConfiguration {
         sharedPatternsBaseURL(for: currentBuildEnvironment)
     }
 
+    static var featureFlagsEndpointURL: URL {
+        featureFlagsEndpointURL(for: currentBuildEnvironment)
+    }
+
     static func aiParsingEndpointURL(for environment: BuildEnvironment) -> URL {
         switch environment {
         case .debug:
@@ -68,6 +74,15 @@ enum BudgetPalConfiguration {
             return debugSharedPatternsBaseURL
         case .release:
             return productionSharedPatternsBaseURL
+        }
+    }
+
+    static func featureFlagsEndpointURL(for environment: BuildEnvironment) -> URL {
+        switch environment {
+        case .debug:
+            return debugFeatureFlagsEndpointURL
+        case .release:
+            return productionFeatureFlagsEndpointURL
         }
     }
 

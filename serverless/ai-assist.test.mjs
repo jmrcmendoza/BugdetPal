@@ -1,10 +1,40 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import aiAssist from "../api/ai-assist.mjs";
+import featureFlags, { resetAIBetaWhitelistStore, setAppleIdentityVerifier } from "../api/feature-flags.mjs";
+
+test("ai-assist rejects non-entitled requests before OpenAI", async () => {
+  const originalKey = process.env.OPENAI_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.OPENAI_API_KEY = "test-key";
+  resetAIBetaWhitelistStore();
+  setAppleIdentityVerifier(async () => {
+    throw new Error("invalid_token");
+  });
+  let calledOpenAI = false;
+  globalThis.fetch = async () => {
+    calledOpenAI = true;
+    return Response.json({});
+  };
+
+  const res = createResponse();
+  await aiAssist(createRequest("recordDraft", {
+    ...recordDraftPayload(),
+    identityToken: undefined
+  }), res);
+
+  assert.equal(res.statusCode, 403);
+  assert.deepEqual(JSON.parse(res.body), { error: "ai_beta_not_enabled" });
+  assert.equal(calledOpenAI, false);
+
+  globalThis.fetch = originalFetch;
+  restoreEnv("OPENAI_API_KEY", originalKey);
+});
 
 test("ai-assist rejects requests when OpenAI key is missing", async () => {
   const originalKey = process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_API_KEY;
+  await enableAIBeta();
 
   const res = createResponse();
   await aiAssist(createRequest("recordDraft", recordDraftPayload()), res);
@@ -19,6 +49,7 @@ test("ai-assist drafts records with strict schema", async () => {
   const originalKey = process.env.OPENAI_API_KEY;
   const originalFetch = globalThis.fetch;
   process.env.OPENAI_API_KEY = "test-key";
+  await enableAIBeta();
 
   globalThis.fetch = async (_url, init) => {
     const request = JSON.parse(init.body);
@@ -71,6 +102,7 @@ test("ai-assist category suggestions must match provided categories", async () =
   const originalKey = process.env.OPENAI_API_KEY;
   const originalFetch = globalThis.fetch;
   process.env.OPENAI_API_KEY = "test-key";
+  await enableAIBeta();
 
   globalThis.fetch = async () => Response.json({
     output: [{
@@ -90,7 +122,8 @@ test("ai-assist category suggestions must match provided categories", async () =
   await aiAssist(createRequest("categorySuggestion", {
     expenseName: "Cafe",
     amount: { amount: 300, currencyCode: "PHP" },
-    categoryNames: ["Groceries", "Transport"]
+    categoryNames: ["Groceries", "Transport"],
+    identityToken: "valid-token"
   }), res);
 
   assert.equal(res.statusCode, 200);
@@ -104,6 +137,7 @@ test("ai-assist normalizes absurd bill draft years against createdAt", async () 
   const originalKey = process.env.OPENAI_API_KEY;
   const originalFetch = globalThis.fetch;
   process.env.OPENAI_API_KEY = "test-key";
+  await enableAIBeta();
 
   globalThis.fetch = async (_url, init) => {
     const request = JSON.parse(init.body);
@@ -150,6 +184,7 @@ test("ai-assist treats bill drafts with exact amounts as fixed", async () => {
   const originalKey = process.env.OPENAI_API_KEY;
   const originalFetch = globalThis.fetch;
   process.env.OPENAI_API_KEY = "test-key";
+  await enableAIBeta();
 
   globalThis.fetch = async () => Response.json({
     output: [{
@@ -194,7 +229,8 @@ function recordDraftPayload() {
     preferredKind: "expense",
     currencyCode: "PHP",
     categoryNames: ["Groceries", "Transport"],
-    createdAt: "2026-05-10T00:00:00Z"
+    createdAt: "2026-05-10T00:00:00Z",
+    identityToken: "valid-token"
   };
 }
 
@@ -203,6 +239,25 @@ function createRequest(task, payload) {
     method: "POST",
     body: { task, payload }
   };
+}
+
+async function enableAIBeta() {
+  const originalAdminToken = process.env.ADMIN_TOKEN;
+  process.env.ADMIN_TOKEN = "test-admin-token";
+  resetAIBetaWhitelistStore();
+  setAppleIdentityVerifier(async () => ({ sub: "apple-user", email: "tester@example.com" }));
+  const res = createResponse();
+  await featureFlags({
+    method: "POST",
+    url: "/admin/ai-whitelist",
+    headers: { authorization: "Bearer test-admin-token" },
+    body: {
+      appleUserID: "apple-user",
+      features: ["aiParsing", "aiAssist"]
+    }
+  }, res);
+  assert.equal(res.statusCode, 201);
+  restoreEnv("ADMIN_TOKEN", originalAdminToken);
 }
 
 function createResponse() {

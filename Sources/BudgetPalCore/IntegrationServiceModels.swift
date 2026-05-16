@@ -89,6 +89,63 @@ public struct AIEmailParsingSettings: Codable, Equatable, Sendable {
     }
 }
 
+public struct AIBetaIdentity: Codable, Equatable, Sendable {
+    public var appleUserID: String
+    public var identityToken: String
+    public var email: String?
+    public var signedInAt: Date
+
+    public init(appleUserID: String, identityToken: String, email: String? = nil, signedInAt: Date = Date()) {
+        self.appleUserID = appleUserID
+        self.identityToken = identityToken
+        self.email = email
+        self.signedInAt = signedInAt
+    }
+}
+
+public struct AIBetaFeatureFlags: Codable, Equatable, Sendable {
+    public var aiBetaEnabled: Bool
+    public var aiParsingEnabled: Bool
+    public var aiAssistEnabled: Bool
+    public var reason: String?
+
+    public init(
+        aiBetaEnabled: Bool = false,
+        aiParsingEnabled: Bool = false,
+        aiAssistEnabled: Bool = false,
+        reason: String? = nil
+    ) {
+        self.aiBetaEnabled = aiBetaEnabled
+        self.aiParsingEnabled = aiParsingEnabled
+        self.aiAssistEnabled = aiAssistEnabled
+        self.reason = reason
+    }
+}
+
+public struct AIBetaAccessState: Codable, Equatable, Sendable {
+    public var identity: AIBetaIdentity?
+    public var flags: AIBetaFeatureFlags
+    public var lastCheckedAt: Date?
+
+    public init(
+        identity: AIBetaIdentity? = nil,
+        flags: AIBetaFeatureFlags = AIBetaFeatureFlags(),
+        lastCheckedAt: Date? = nil
+    ) {
+        self.identity = identity
+        self.flags = flags
+        self.lastCheckedAt = lastCheckedAt
+    }
+}
+
+public struct AIBetaFeatureFlagRequest: Codable, Equatable, Sendable {
+    public var identityToken: String?
+
+    public init(identityToken: String?) {
+        self.identityToken = identityToken
+    }
+}
+
 public enum AIAssistanceTask: String, Codable, Equatable, Sendable {
     case recordDraft
     case categorySuggestion
@@ -102,19 +159,22 @@ public struct AIRecordDraftRequest: Codable, Equatable, Sendable {
     public var currencyCode: String
     public var categoryNames: [String]
     public var createdAt: Date
+    public var identityToken: String?
 
     public init(
         text: String,
         preferredKind: ProposedRecordKind? = nil,
         currencyCode: String,
         categoryNames: [String] = [],
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        identityToken: String? = nil
     ) {
         self.text = text
         self.preferredKind = preferredKind
         self.currencyCode = currencyCode
         self.categoryNames = categoryNames
         self.createdAt = createdAt
+        self.identityToken = identityToken
     }
 }
 
@@ -156,11 +216,13 @@ public struct AICategorySuggestionRequest: Codable, Equatable, Sendable {
     public var expenseName: String
     public var amount: Money?
     public var categoryNames: [String]
+    public var identityToken: String?
 
-    public init(expenseName: String, amount: Money? = nil, categoryNames: [String]) {
+    public init(expenseName: String, amount: Money? = nil, categoryNames: [String], identityToken: String? = nil) {
         self.expenseName = expenseName
         self.amount = amount
         self.categoryNames = categoryNames
+        self.identityToken = identityToken
     }
 }
 
@@ -194,9 +256,11 @@ public struct AITrustedRecordSummary: Codable, Equatable, Identifiable, Sendable
 
 public struct AIRecurringSuggestionRequest: Codable, Equatable, Sendable {
     public var records: [AITrustedRecordSummary]
+    public var identityToken: String?
 
-    public init(records: [AITrustedRecordSummary]) {
+    public init(records: [AITrustedRecordSummary], identityToken: String? = nil) {
         self.records = records
+        self.identityToken = identityToken
     }
 }
 
@@ -218,19 +282,22 @@ public struct AIInsightSummaryRequest: Codable, Equatable, Sendable {
     public var explanation: String
     public var calculationInputs: [String]
     public var sourceRecordNames: [String]
+    public var identityToken: String?
 
     public init(
         title: String,
         summary: String,
         explanation: String,
         calculationInputs: [String],
-        sourceRecordNames: [String]
+        sourceRecordNames: [String],
+        identityToken: String? = nil
     ) {
         self.title = title
         self.summary = summary
         self.explanation = explanation
         self.calculationInputs = calculationInputs
         self.sourceRecordNames = sourceRecordNames
+        self.identityToken = identityToken
     }
 }
 
@@ -295,6 +362,7 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
     public var matchedBillContext: BillContext?
     public var watchedMerchantContext: WatchedMerchantContext?
     public var createdAt: Date
+    public var identityToken: String?
 
     public init(
         source: EmailMessageSourceReference,
@@ -305,7 +373,8 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
         deterministicKindHint: ProposedRecordKind? = nil,
         matchedBillContext: BillContext? = nil,
         watchedMerchantContext: WatchedMerchantContext? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        identityToken: String? = nil
     ) {
         self.source = source
         self.senderDomain = senderDomain
@@ -316,6 +385,7 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
         self.matchedBillContext = matchedBillContext
         self.watchedMerchantContext = watchedMerchantContext
         self.createdAt = createdAt
+        self.identityToken = identityToken
     }
 }
 

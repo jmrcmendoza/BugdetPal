@@ -131,6 +131,7 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertFalse(store.state.aiParsingSettings.isEnabled)
 
         store.setGmailSyncEnabled(true)
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
 
         let reloaded = BudgetPalStore(
@@ -172,6 +173,8 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertNil(disabledDraft)
         XCTAssertEqual(aiClient.recordDraftRequests.count, 0)
 
+        grantAIBetaAccess(to: store)
+
         store.setOpenAIAutomationsEnabled(true)
         let draft = await store.draftRecordFromText("groceries 850 today", preferredKind: .expense)
 
@@ -179,6 +182,70 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertEqual(draft?.amount?.amount, Decimal(850))
         XCTAssertEqual(aiClient.recordDraftRequests.count, 1)
         XCTAssertTrue(store.state.expenses.isEmpty)
+    }
+
+    func testAIBetaSignInPersistsFeatureFlagsAndAllowsAIToggle() async throws {
+        let featureClient = FakeAIBetaFeatureFlagClient(flags: AIBetaFeatureFlags(
+            aiBetaEnabled: true,
+            aiParsingEnabled: true,
+            aiAssistEnabled: true,
+            reason: "enabled"
+        ))
+        let url = temporaryURL()
+        let store = BudgetPalStore(
+            storageURL: url,
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiFeatureFlagClient: featureClient
+        )
+        store.load()
+
+        await store.completeAIBetaSignIn(
+            appleUserID: "apple-user",
+            identityToken: "identity-token",
+            email: "tester@example.com"
+        )
+        store.setOpenAIAutomationsEnabled(true)
+
+        XCTAssertTrue(store.hasAIBetaAccess)
+        XCTAssertTrue(store.state.aiParsingSettings.isEnabled)
+        let requests = await featureClient.observedRequests()
+        XCTAssertEqual(requests, ["identity-token"])
+
+        let reloaded = BudgetPalStore(
+            storageURL: url,
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        reloaded.load()
+
+        XCTAssertEqual(reloaded.state.aiBetaAccess.identity?.appleUserID, "apple-user")
+        XCTAssertTrue(reloaded.state.aiBetaAccess.flags.aiBetaEnabled)
+    }
+
+    func testAIBetaFeatureFlagFailureDisablesAIByDefault() async throws {
+        let featureClient = FakeAIBetaFeatureFlagClient(error: BudgetPalServiceError.invalidHTTPResponse)
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiFeatureFlagClient: featureClient
+        )
+        store.load()
+        grantAIBetaAccess(to: store)
+        store.setOpenAIAutomationsEnabled(true)
+
+        await store.completeAIBetaSignIn(appleUserID: "apple-user", identityToken: "expired-token")
+
+        XCTAssertFalse(store.hasAIBetaAccess)
+        XCTAssertFalse(store.state.aiParsingSettings.isEnabled)
+        XCTAssertEqual(store.lastError, "Could not refresh AI beta access.")
     }
 
     func testAIAssistanceDropsAbsurdBillDraftDates() async throws {
@@ -200,6 +267,7 @@ final class BudgetPalStoreTests: XCTestCase {
             aiAssistanceClient: aiClient
         )
         store.load()
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
 
         let draft = await store.draftRecordFromText("credit card due every 5th", preferredKind: .bill)
@@ -229,6 +297,7 @@ final class BudgetPalStoreTests: XCTestCase {
             aiAssistanceClient: aiClient
         )
         store.load()
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
 
         let draft = await store.draftRecordFromText("internet bill 1799 every month", preferredKind: .bill)
@@ -249,6 +318,7 @@ final class BudgetPalStoreTests: XCTestCase {
             aiAssistanceClient: aiClient
         )
         store.load()
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
 
         let categoryID = await store.suggestExpenseCategory(name: "Supermarket", amountText: "1200", currencyCode: "PHP")
@@ -269,6 +339,7 @@ final class BudgetPalStoreTests: XCTestCase {
             aiAssistanceClient: aiClient
         )
         store.load()
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
         let insight = BudgetInsight(
             type: .safeToSpendForecast,
@@ -307,6 +378,7 @@ final class BudgetPalStoreTests: XCTestCase {
             aiAssistanceClient: aiClient
         )
         store.load()
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
         store.addExpense(
             name: "Subscription",
@@ -451,6 +523,7 @@ final class BudgetPalStoreTests: XCTestCase {
             isEnabled: true
         )
         store.setGmailSyncEnabled(true)
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
         await store.connectGmail()
 
@@ -505,6 +578,7 @@ final class BudgetPalStoreTests: XCTestCase {
             isEnabled: true
         )
         store.setGmailSyncEnabled(true)
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
         await store.connectGmail()
 
@@ -565,6 +639,7 @@ final class BudgetPalStoreTests: XCTestCase {
             currencyCode: "PHP"
         )
         store.setGmailSyncEnabled(true)
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
         await store.connectGmail()
 
@@ -811,6 +886,7 @@ final class BudgetPalStoreTests: XCTestCase {
             allowedRecordKinds: [.expense, .bill],
             isEnabled: true
         )
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
 
         await store.syncGmailNow()
@@ -851,6 +927,7 @@ final class BudgetPalStoreTests: XCTestCase {
             allowedRecordKinds: [.bill],
             isEnabled: true
         )
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
 
         await store.syncGmailNow()
@@ -877,6 +954,7 @@ final class BudgetPalStoreTests: XCTestCase {
             body: "Steam purchase receipt\nTotal PHP 499.00"
         )
         let store = try await connectedGmailStore(envelopes: [envelope], aiClient: aiClient)
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
 
         await store.syncGmailNow()
@@ -914,7 +992,7 @@ final class BudgetPalStoreTests: XCTestCase {
 
         XCTAssertTrue(store.pendingReviewItems.isEmpty)
         XCTAssertTrue(aiClient.requests.isEmpty)
-        XCTAssertTrue(store.lastGmailSyncStatus?.contains("OpenAI automations are off") == true)
+        XCTAssertTrue(store.lastGmailSyncStatus?.contains("AI beta access is disabled") == true)
     }
 
     func testSyncGmailSkipsLowConfidenceWatchedMerchantAIResponse() async throws {
@@ -941,6 +1019,7 @@ final class BudgetPalStoreTests: XCTestCase {
             allowedRecordKinds: [.expense],
             isEnabled: true
         )
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
 
         await store.syncGmailNow()
@@ -984,6 +1063,7 @@ final class BudgetPalStoreTests: XCTestCase {
             allowedRecordKinds: [.expense],
             isEnabled: true
         )
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
 
         await store.syncGmailNow()
@@ -1039,6 +1119,7 @@ final class BudgetPalStoreTests: XCTestCase {
             currencyCode: "PHP"
         )
         store.setGmailSyncEnabled(true)
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
         await store.connectGmail()
 
@@ -1094,6 +1175,7 @@ final class BudgetPalStoreTests: XCTestCase {
             currencyCode: "PHP"
         )
         store.setGmailSyncEnabled(true)
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
         await store.connectGmail()
 
@@ -1410,6 +1492,7 @@ final class BudgetPalStoreTests: XCTestCase {
         let bill = try XCTUnwrap(store.state.bills.first)
         store.togglePaidState(for: bill.id, occurrenceDate: date("2026-05-05T00:00:00Z"))
         store.enqueueSampleScan()
+        grantAIBetaAccess(to: store)
         store.setAIParsingEnabled(true)
         store.setCloudSyncEnabled(true)
 
@@ -1480,6 +1563,15 @@ final class BudgetPalStoreTests: XCTestCase {
 
     private func date(_ value: String) -> Date {
         ISO8601DateFormatter().date(from: value)!
+    }
+
+    private func grantAIBetaAccess(to store: BudgetPalStore) {
+        store.applyAIBetaFeatureFlags(AIBetaFeatureFlags(
+            aiBetaEnabled: true,
+            aiParsingEnabled: true,
+            aiAssistEnabled: true,
+            reason: "test"
+        ))
     }
 
     private func isoDate(_ value: Date) -> String {
@@ -1698,6 +1790,29 @@ private actor FakeSharedPatternService: SharedPatternService {
 
     func submittedCount() -> Int {
         submissions.count
+    }
+}
+
+private actor FakeAIBetaFeatureFlagClient: AIBetaFeatureFlagClient {
+    var flags: AIBetaFeatureFlags
+    var error: Error?
+    private var requests: [String?] = []
+
+    init(flags: AIBetaFeatureFlags = AIBetaFeatureFlags(), error: Error? = nil) {
+        self.flags = flags
+        self.error = error
+    }
+
+    func fetchFeatureFlags(identityToken: String?) async throws -> AIBetaFeatureFlags {
+        requests.append(identityToken)
+        if let error {
+            throw error
+        }
+        return flags
+    }
+
+    func observedRequests() -> [String?] {
+        requests
     }
 }
 

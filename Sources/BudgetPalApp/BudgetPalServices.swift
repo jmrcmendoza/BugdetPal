@@ -776,6 +776,31 @@ protocol ExchangeRateClient: Sendable {
     func fetchRate(from baseCurrencyCode: String, to quoteCurrencyCode: String) async throws -> ExchangeRate
 }
 
+protocol AIBetaFeatureFlagClient: Sendable {
+    func fetchFeatureFlags(identityToken: String?) async throws -> AIBetaFeatureFlags
+}
+
+struct HTTPAIBetaFeatureFlagClient: AIBetaFeatureFlagClient {
+    var endpointURL: URL?
+    var session: URLSession = .shared
+
+    func fetchFeatureFlags(identityToken: String?) async throws -> AIBetaFeatureFlags {
+        guard let endpointURL else {
+            throw BudgetPalServiceError.missingAIEndpoint
+        }
+        var request = URLRequest(url: endpointURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(AIBetaFeatureFlagRequest(identityToken: identityToken))
+        let (data, response) = try await session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else {
+            throw BudgetPalServiceError.invalidHTTPResponse
+        }
+        return try JSONDecoder().decode(AIBetaFeatureFlags.self, from: data)
+    }
+}
+
 protocol SharedPatternService: Sendable {
     func fetchApprovedPatterns(provider: EmailProviderKind, countryCode: String) async throws -> [ParserPattern]
     func submitPatternContribution(_ submission: SanitizedPatternSubmission) async throws

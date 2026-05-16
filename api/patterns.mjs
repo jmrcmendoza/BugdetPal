@@ -219,7 +219,7 @@ function rejectUnsafeValue(value) {
 }
 
 function isAuthorized(req) {
-  const token = process.env.PATTERN_ADMIN_TOKEN;
+  const token = process.env.ADMIN_TOKEN || process.env.PATTERN_ADMIN_TOKEN;
   if (!token) {
     return false;
   }
