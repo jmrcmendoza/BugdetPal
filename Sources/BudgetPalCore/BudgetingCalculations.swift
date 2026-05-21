@@ -53,14 +53,18 @@ public struct IncomeOccurrence: Codable, Equatable, Identifiable, Sendable {
     public var incomeID: UUID
     public var name: String
     public var amount: Money
+    public var amountType: IncomeAmountType
+    public var isActualAmount: Bool
     public var receivedDate: Date
     public var categoryID: BudgetCategory.ID?
 
-    public init(income: Income, receivedDate: Date) {
+    public init(income: Income, receivedDate: Date, amountOverride: IncomeAmountOverride? = nil) {
         self.id = "\(income.id.uuidString):\(Self.identifierDate(receivedDate))"
         self.incomeID = income.id
         self.name = income.name
-        self.amount = income.amount
+        self.amount = amountOverride?.actualAmount ?? income.amount
+        self.amountType = income.amountType
+        self.isActualAmount = amountOverride != nil || income.amountType == .fixed
         self.receivedDate = receivedDate
         self.categoryID = income.categoryID
     }
@@ -100,11 +104,20 @@ public enum RecurrenceOccurrenceGenerator {
     public static func incomeOccurrences(
         from income: [Income],
         in period: BudgetPeriod,
+        amountOverrides: [IncomeAmountOverride] = [],
         calendar: Calendar = Calendar(identifier: .gregorian)
     ) -> [IncomeOccurrence] {
         income.flatMap { record in
             occurrenceDates(startingAt: record.receivedDate, recurrence: record.recurrence, in: period, calendar: calendar)
-                .map { IncomeOccurrence(income: record, receivedDate: $0) }
+                .map { receivedDate in
+                    let key = IncomeAmountOverride.key(
+                        incomeID: record.id,
+                        occurrenceDate: receivedDate,
+                        calendar: calendar
+                    )
+                    let override = amountOverrides.first { $0.id == key }
+                    return IncomeOccurrence(income: record, receivedDate: receivedDate, amountOverride: override)
+                }
         }
         .sorted { $0.receivedDate < $1.receivedDate }
     }
@@ -213,6 +226,7 @@ public enum SafeToSpendCalculator {
         period: BudgetPeriod,
         today: Date,
         paymentOverrides: [BillPaymentOverride] = [],
+        incomeAmountOverrides: [IncomeAmountOverride] = [],
         currencyCode: String = SupportedCurrency.defaultHomeCurrency.rawValue,
         exchangeRates: ExchangeRateCache = ExchangeRateCache(),
         calendar: Calendar = Calendar(identifier: .gregorian)
@@ -220,6 +234,7 @@ public enum SafeToSpendCalculator {
         let incomeOccurrences = RecurrenceOccurrenceGenerator.incomeOccurrences(
             from: income,
             in: period,
+            amountOverrides: incomeAmountOverrides,
             calendar: calendar
         )
         let billOccurrences = RecurrenceOccurrenceGenerator.billOccurrences(

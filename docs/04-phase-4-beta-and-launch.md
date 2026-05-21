@@ -27,7 +27,7 @@ Phase 4 prepares the iOS app for external testing and App Store launch after the
 - [ ] Complete App Store privacy nutrition labels
   - Context: Budgeting and email-derived data require accurate App Store privacy disclosure.
   - Done when: Data collection, linked data, tracking, diagnostics, email data use, and deletion behavior are mapped to Apple's privacy questionnaire.
-  - Notes: Partial code mapping exists in `Sources/BudgetPalCore/LaunchAppStorePrivacyModels.swift`, deriving disclosures from enabled launch features for financial info, email user content, contact info, identifiers, usage data, diagnostics, and tracking=false. Covered by `Tests/BudgetPalCoreTests/LaunchAppStorePrivacyModelsTests.swift`. This remains unchecked until actual enabled app behavior and App Store metadata are finalized.
+  - Notes: Partial code mapping exists in `Sources/BudgetPalCore/LaunchAppStorePrivacyModels.swift`, deriving disclosures from enabled launch features for financial info, email user content, contact info, identifiers, usage data, diagnostics, and tracking=false. Account profiles now mark synced financial info and contact info as linked to the user, while Gmail email content remains collected only when Gmail is enabled. Covered by `Tests/BudgetPalCoreTests/LaunchAppStorePrivacyModelsTests.swift`. This remains unchecked until actual App Store metadata is finalized.
 
 - [ ] Add analytics plan
   - Context: The team needs product health signals without compromising privacy.
@@ -42,12 +42,12 @@ Phase 4 prepares the iOS app for external testing and App Store launch after the
 - [ ] Build support flow
   - Context: Users need a way to get help, report issues, and request deletion or disconnect guidance.
   - Done when: In-app support entry points, support contact, troubleshooting copy, and privacy/data deletion guidance are available.
-  - Notes: Partial support diagnostics and deletion/disconnect guidance are implemented in core, and the Settings tab now includes an in-app support/privacy guidance surface plus local delete/export guidance. This remains unchecked until a real support contact/App Store URL and diagnostic submission path are configured.
+  - Notes: Partial support diagnostics and deletion/disconnect guidance are implemented in core, and the Settings tab now includes in-app guidance for profile deletion, local deletion, Gmail disconnect, and sensitive-data avoidance. This remains unchecked until a real support contact/App Store URL and diagnostic submission path are configured.
 
 - [ ] Verify privacy and security review
   - Context: Budget and email integrations create user trust risk.
   - Done when: Token handling, local storage, backend storage, AI parsing, deletion, logging, analytics, and crash reporting are reviewed against documented privacy boundaries.
-  - Notes: Partial executable privacy boundaries now exist for launch diagnostics in `Sources/BudgetPalCore/LaunchPrivacyModels.swift`, analytics in `LaunchAnalyticsModels.swift`, crash reporting in `LaunchCrashReportingModels.swift`, and support diagnostics in `LaunchSupportModels.swift`. This remains unchecked until app-level token handling, storage, deletion, logging, SDK configuration, and enabled provider/AI paths are reviewed.
+  - Notes: Partial executable privacy boundaries now exist for launch diagnostics in `Sources/BudgetPalCore/LaunchPrivacyModels.swift`, analytics in `LaunchAnalyticsModels.swift`, crash reporting in `LaunchCrashReportingModels.swift`, support diagnostics in `LaunchSupportModels.swift`, and profile deletion through a Supabase Edge Function. This remains unchecked until deployed Edge Function secrets, app-level token handling, logging, SDK configuration, and enabled provider/AI paths are reviewed.
 
 - [ ] Complete accessibility pass
   - Context: The app should be usable across common iOS accessibility settings.

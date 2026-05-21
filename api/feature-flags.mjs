@@ -99,8 +99,8 @@ async function featureFlagsForIdentityToken(identityToken) {
   let identity;
   try {
     identity = await appleIdentityVerifier(identityToken);
-  } catch {
-    return disabledFlags("invalid_identity");
+  } catch (error) {
+    return disabledFlags(identityFailureReason(error));
   }
   const entries = await activeStore.list();
   const emailHash = identity.email ? hashEmail(identity.email) : null;
@@ -132,6 +132,19 @@ function disabledFlags(reason) {
     aiAssistEnabled: false,
     reason
   };
+}
+
+function identityFailureReason(error) {
+  const allowedReasons = new Set([
+    "invalid_jwt",
+    "invalid_issuer",
+    "invalid_audience",
+    "expired_token",
+    "apple_keys_unavailable",
+    "apple_key_not_found",
+    "invalid_signature"
+  ]);
+  return allowedReasons.has(error?.message) ? error.message : "invalid_identity";
 }
 
 function whitelistEntryFromPayload(payload) {

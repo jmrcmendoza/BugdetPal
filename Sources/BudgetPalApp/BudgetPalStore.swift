@@ -9,6 +9,7 @@ struct BudgetPalLocalState: Codable, Equatable {
     var preferences: BudgetPreferences
     var onboarding: OnboardingState
     var income: [Income]
+    var incomeAmountOverrides: [IncomeAmountOverride]
     var bills: [Bill]
     var expenses: [Expense]
     var paymentOverrides: [BillPaymentOverride]
@@ -21,11 +22,13 @@ struct BudgetPalLocalState: Codable, Equatable {
     var cloudSyncStatus: CloudSyncStatusSummary
     var firebaseSignals: FirebaseLaunchSignalSink
     var localAccount: LocalAccountState
+    var accountProfile: AccountProfileState
     var exchangeRateCache: ExchangeRateCache
     var approvedPatternCache: [ParserPattern]
     var pendingPatternContributionPrompts: [SanitizedPatternSubmission]
     var merchantWatchlist: [MerchantWatchlistEntry]
     var aiBetaAccess: AIBetaAccessState
+    var pendingProfileSyncRecords: [ProfileSyncRecord]
 
     static func empty(calendar: Calendar = Calendar(identifier: .gregorian)) -> BudgetPalLocalState {
         let now = Date()
@@ -45,6 +48,7 @@ struct BudgetPalLocalState: Codable, Equatable {
             preferences: .default,
             onboarding: OnboardingState(),
             income: [],
+            incomeAmountOverrides: [],
             bills: [],
             expenses: [],
             paymentOverrides: [],
@@ -57,11 +61,13 @@ struct BudgetPalLocalState: Codable, Equatable {
             cloudSyncStatus: CloudSyncStatusSummary(state: .notConfigured),
             firebaseSignals: FirebaseLaunchSignalSink(),
             localAccount: LocalAccountState(),
+            accountProfile: AccountProfileState(),
             exchangeRateCache: ExchangeRateCache(),
             approvedPatternCache: [],
             pendingPatternContributionPrompts: [],
             merchantWatchlist: [],
-            aiBetaAccess: AIBetaAccessState()
+            aiBetaAccess: AIBetaAccessState(),
+            pendingProfileSyncRecords: []
         )
     }
 
@@ -71,6 +77,7 @@ struct BudgetPalLocalState: Codable, Equatable {
         case preferences
         case onboarding
         case income
+        case incomeAmountOverrides
         case bills
         case expenses
         case paymentOverrides
@@ -83,11 +90,13 @@ struct BudgetPalLocalState: Codable, Equatable {
         case cloudSyncStatus
         case firebaseSignals
         case localAccount
+        case accountProfile
         case exchangeRateCache
         case approvedPatternCache
         case pendingPatternContributionPrompts
         case merchantWatchlist
         case aiBetaAccess
+        case pendingProfileSyncRecords
     }
 
     init(
@@ -96,6 +105,7 @@ struct BudgetPalLocalState: Codable, Equatable {
         preferences: BudgetPreferences,
         onboarding: OnboardingState,
         income: [Income],
+        incomeAmountOverrides: [IncomeAmountOverride] = [],
         bills: [Bill],
         expenses: [Expense],
         paymentOverrides: [BillPaymentOverride],
@@ -108,17 +118,20 @@ struct BudgetPalLocalState: Codable, Equatable {
         cloudSyncStatus: CloudSyncStatusSummary,
         firebaseSignals: FirebaseLaunchSignalSink,
         localAccount: LocalAccountState = LocalAccountState(),
+        accountProfile: AccountProfileState = AccountProfileState(),
         exchangeRateCache: ExchangeRateCache = ExchangeRateCache(),
         approvedPatternCache: [ParserPattern] = [],
         pendingPatternContributionPrompts: [SanitizedPatternSubmission] = [],
         merchantWatchlist: [MerchantWatchlistEntry] = [],
-        aiBetaAccess: AIBetaAccessState = AIBetaAccessState()
+        aiBetaAccess: AIBetaAccessState = AIBetaAccessState(),
+        pendingProfileSyncRecords: [ProfileSyncRecord] = []
     ) {
         self.categories = categories
         self.budgetPeriod = budgetPeriod
         self.preferences = preferences
         self.onboarding = onboarding
         self.income = income
+        self.incomeAmountOverrides = incomeAmountOverrides
         self.bills = bills
         self.expenses = expenses
         self.paymentOverrides = paymentOverrides
@@ -131,11 +144,13 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.cloudSyncStatus = cloudSyncStatus
         self.firebaseSignals = firebaseSignals
         self.localAccount = localAccount
+        self.accountProfile = accountProfile
         self.exchangeRateCache = exchangeRateCache
         self.approvedPatternCache = approvedPatternCache
         self.pendingPatternContributionPrompts = pendingPatternContributionPrompts
         self.merchantWatchlist = merchantWatchlist
         self.aiBetaAccess = aiBetaAccess
+        self.pendingProfileSyncRecords = pendingProfileSyncRecords
     }
 
     init(from decoder: Decoder) throws {
@@ -145,6 +160,10 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.preferences = try container.decodeIfPresent(BudgetPreferences.self, forKey: .preferences) ?? .default
         self.onboarding = try container.decodeIfPresent(OnboardingState.self, forKey: .onboarding) ?? OnboardingState()
         self.income = try container.decode([Income].self, forKey: .income)
+        self.incomeAmountOverrides = try container.decodeIfPresent(
+            [IncomeAmountOverride].self,
+            forKey: .incomeAmountOverrides
+        ) ?? []
         self.bills = try container.decode([Bill].self, forKey: .bills)
         self.expenses = try container.decode([Expense].self, forKey: .expenses)
         self.paymentOverrides = try container.decodeIfPresent([BillPaymentOverride].self, forKey: .paymentOverrides) ?? []
@@ -160,6 +179,8 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.cloudSyncStatus = try container.decodeIfPresent(CloudSyncStatusSummary.self, forKey: .cloudSyncStatus) ?? CloudSyncStatusSummary(state: .notConfigured)
         self.firebaseSignals = try container.decodeIfPresent(FirebaseLaunchSignalSink.self, forKey: .firebaseSignals) ?? FirebaseLaunchSignalSink()
         self.localAccount = try container.decodeIfPresent(LocalAccountState.self, forKey: .localAccount) ?? LocalAccountState()
+        let decodedProfile = try container.decodeIfPresent(AccountProfileState.self, forKey: .accountProfile)
+        self.accountProfile = decodedProfile ?? AccountProfileState(deviceID: self.localAccount.createdAt?.timeIntervalSince1970.description ?? UUID().uuidString)
         self.exchangeRateCache = try container.decodeIfPresent(ExchangeRateCache.self, forKey: .exchangeRateCache) ?? ExchangeRateCache()
         self.approvedPatternCache = try container.decodeIfPresent([ParserPattern].self, forKey: .approvedPatternCache) ?? []
         self.pendingPatternContributionPrompts = try container.decodeIfPresent(
@@ -171,6 +192,10 @@ struct BudgetPalLocalState: Codable, Equatable {
             forKey: .merchantWatchlist
         ) ?? []
         self.aiBetaAccess = try container.decodeIfPresent(AIBetaAccessState.self, forKey: .aiBetaAccess) ?? AIBetaAccessState()
+        self.pendingProfileSyncRecords = try container.decodeIfPresent(
+            [ProfileSyncRecord].self,
+            forKey: .pendingProfileSyncRecords
+        ) ?? []
     }
 
     private static func fallbackPeriod(now: Date) -> BudgetPeriod {
@@ -183,41 +208,124 @@ struct BudgetPalLocalState: Codable, Equatable {
 }
 
 protocol BillReminderScheduling {
-    func reconcile(bills: [Bill], preferences: [ReminderPreference], enabled: Bool)
+    func reconcile(
+        bills: [Bill],
+        billOccurrences: [BillOccurrence],
+        preferences: [ReminderPreference],
+        enabled: Bool
+    )
+}
+
+struct PlannedBillReminder: Equatable {
+    enum Phase: String {
+        case dayBefore
+        case dueDay
+    }
+
+    var identifier: String
+    var billName: String
+    var billID: UUID
+    var dueDate: Date
+    var triggerDate: Date
+    var phase: Phase
+    var hour: Int
+    var minute: Int
 }
 
 struct UserNotificationBillReminderScheduler: BillReminderScheduling {
-    func reconcile(bills: [Bill], preferences: [ReminderPreference], enabled: Bool) {
+    func reconcile(
+        bills: [Bill],
+        billOccurrences: [BillOccurrence],
+        preferences: [ReminderPreference],
+        enabled: Bool
+    ) {
         guard enabled else {
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
             return
         }
 
-        let activePreferences = preferences.filter(\.isEnabled)
-        for preference in activePreferences {
-            guard let bill = bills.first(where: { $0.id == preference.billID }),
-                  let triggerDate = Calendar.current.date(
-                    byAdding: .day,
-                    value: -preference.daysBeforeDue,
-                    to: bill.dueDate
-                  ) else { continue }
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
 
-            var components = Calendar.current.dateComponents([.year, .month, .day], from: triggerDate)
-            components.hour = preference.hour
-            components.minute = preference.minute
-
-            let content = UNMutableNotificationContent()
-            content.title = "Bill reminder"
-            content.body = "\(bill.name) is due soon."
-            content.sound = .default
-
-            let request = UNNotificationRequest(
-                identifier: "bill-\(bill.id.uuidString)-\(preference.id.uuidString)",
-                content: content,
-                trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: bill.recurrence != nil)
-            )
-            UNUserNotificationCenter.current().add(request)
+        for reminder in Self.plannedReminders(billOccurrences: billOccurrences, preferences: preferences) {
+            scheduleReminder(reminder)
         }
+    }
+
+    static func plannedReminders(
+        billOccurrences: [BillOccurrence],
+        preferences: [ReminderPreference],
+        calendar: Calendar = Calendar.current
+    ) -> [PlannedBillReminder] {
+        preferences
+            .filter(\.isEnabled)
+            .flatMap { preference in
+                billOccurrences
+                    .filter { $0.billID == preference.billID && $0.paymentState == .unpaid }
+                    .flatMap { occurrence in
+                        [
+                            plannedReminder(
+                                occurrence: occurrence,
+                                phase: .dayBefore,
+                                dayOffset: -1,
+                                calendar: calendar
+                            ),
+                            plannedReminder(
+                                occurrence: occurrence,
+                                phase: .dueDay,
+                                dayOffset: 0,
+                                calendar: calendar
+                            )
+                        ].compactMap { $0 }
+                    }
+            }
+    }
+
+    private static func plannedReminder(
+        occurrence: BillOccurrence,
+        phase: PlannedBillReminder.Phase,
+        dayOffset: Int,
+        calendar: Calendar
+    ) -> PlannedBillReminder? {
+        guard let triggerDate = calendar.date(byAdding: .day, value: dayOffset, to: occurrence.dueDate) else {
+            return nil
+        }
+
+        return PlannedBillReminder(
+            identifier: "bill-\(occurrence.billID.uuidString)-\(identifierDate(occurrence.dueDate, calendar: calendar))-\(phase.rawValue)",
+            billName: occurrence.name,
+            billID: occurrence.billID,
+            dueDate: occurrence.dueDate,
+            triggerDate: triggerDate,
+            phase: phase,
+            hour: 9,
+            minute: 0
+        )
+    }
+
+    private func scheduleReminder(_ reminder: PlannedBillReminder) {
+        var components = Calendar.current.dateComponents([.year, .month, .day], from: reminder.triggerDate)
+        components.hour = reminder.hour
+        components.minute = reminder.minute
+
+        let content = UNMutableNotificationContent()
+        content.title = "Bill reminder"
+        content.body = reminder.phase == .dueDay ? "\(reminder.billName) is due today." : "\(reminder.billName) is due tomorrow."
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: reminder.identifier,
+            content: content,
+            trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+        )
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    private static func identifierDate(_ date: Date, calendar: Calendar = Calendar.current) -> String {
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
+        let year = components.year ?? 0
+        let month = components.month ?? 0
+        let day = components.day ?? 0
+        return String(format: "%04d-%02d-%02d", year, month, day)
     }
 }
 
@@ -234,6 +342,8 @@ final class BudgetPalStore: ObservableObject {
     private let reminderScheduler: BillReminderScheduling
     private let requestsSystemNotifications: Bool
     private let credentialStore: any LocalCredentialStore
+    private let profileSessionStore: any ProfileSessionStore
+    private let profileSyncService: any ProfileSyncService
     private let exchangeRateClient: any ExchangeRateClient
     private let gmailOAuthManager: any GmailOAuthManaging
     private let gmailClient: any GmailClient
@@ -248,6 +358,8 @@ final class BudgetPalStore: ObservableObject {
         reminderScheduler: BillReminderScheduling = UserNotificationBillReminderScheduler(),
         requestsSystemNotifications: Bool = true,
         credentialStore: any LocalCredentialStore = KeychainLocalCredentialStore(),
+        profileSessionStore: any ProfileSessionStore = KeychainProfileSessionStore(),
+        profileSyncService: any ProfileSyncService = SupabaseProfileSyncService(),
         exchangeRateClient: any ExchangeRateClient = FrankfurterExchangeRateClient(),
         gmailOAuthManager: any GmailOAuthManaging = NativeGmailOAuthManager(),
         gmailClient: any GmailClient = GmailAPIClient(),
@@ -261,6 +373,8 @@ final class BudgetPalStore: ObservableObject {
         self.reminderScheduler = reminderScheduler
         self.requestsSystemNotifications = requestsSystemNotifications
         self.credentialStore = credentialStore
+        self.profileSessionStore = profileSessionStore
+        self.profileSyncService = profileSyncService
         self.exchangeRateClient = exchangeRateClient
         self.gmailOAuthManager = gmailOAuthManager
         self.gmailClient = gmailClient
@@ -285,17 +399,30 @@ final class BudgetPalStore: ObservableObject {
             period: state.budgetPeriod,
             today: Date(),
             paymentOverrides: state.paymentOverrides,
+            incomeAmountOverrides: state.incomeAmountOverrides,
             currencyCode: state.preferences.currencyCode,
             exchangeRates: state.exchangeRateCache
         )
     }
 
+    var incomeOccurrences: [IncomeOccurrence] {
+        RecurrenceOccurrenceGenerator.incomeOccurrences(
+            from: state.income,
+            in: state.budgetPeriod,
+            amountOverrides: state.incomeAmountOverrides
+        )
+    }
+
     var hasLocalAccount: Bool {
-        state.localAccount.isConfigured
+        state.localAccount.isConfigured || state.accountProfile.isConfigured
     }
 
     var isUnlocked: Bool {
-        state.localAccount.isUnlocked()
+        state.accountProfile.canUseCachedSession || state.localAccount.isUnlocked()
+    }
+
+    var hasAccountProfile: Bool {
+        state.accountProfile.isConfigured
     }
 
     var supportedCurrencyCodes: [String] {
@@ -320,6 +447,55 @@ final class BudgetPalStore: ObservableObject {
 
     var canUseAIAssist: Bool {
         canUseAI && state.aiBetaAccess.flags.aiAssistEnabled
+    }
+
+    var aiBetaSignInStatusText: String {
+        let signInState = state.aiBetaAccess.signInState
+        switch signInState.status {
+        case .idle:
+            return "Not signed in"
+        case .requesting:
+            return "Requesting Apple authorization"
+        case .succeeded:
+            if hasAIBetaAccess {
+                return "Enabled"
+            }
+            switch state.aiBetaAccess.flags.reason {
+            case "not_whitelisted":
+                return "Signed in but not whitelisted"
+            case "invalid_identity", "invalid_jwt", "invalid_signature", "invalid_audience", "expired_token":
+                return "Token rejected"
+            default:
+                return "Signed in; AI access disabled"
+            }
+        case .failed:
+            return "Failed"
+        case .cancelled:
+            return "Cancelled"
+        }
+    }
+
+    var aiBetaSignInDebugDetails: [String] {
+        let signInState = state.aiBetaAccess.signInState
+        var details: [String] = []
+        if let appleUserID = state.aiBetaAccess.identity?.appleUserID ?? signInState.appleUserID {
+            details.append("Apple ID: \(appleUserID)")
+        }
+        if signInState.status == .succeeded {
+            details.append(signInState.identityTokenWasReturned ? "Token: returned" : "Token: missing")
+            details.append(signInState.emailWasReturned ? "Email: returned" : "Email: not returned")
+        }
+        if let reason = state.aiBetaAccess.flags.reason {
+            details.append("Feature flags: \(reason)")
+        }
+        if let domain = signInState.errorDomain {
+            let code = signInState.errorCode.map(String.init) ?? "unknown"
+            details.append("Error: \(domain) \(code)")
+        }
+        if let message = signInState.message, !message.isEmpty {
+            details.append(message)
+        }
+        return details
     }
 
     var configuredAIParsingEndpointURL: URL? {
@@ -389,9 +565,18 @@ final class BudgetPalStore: ObservableObject {
         do {
             let data = try Data(contentsOf: url)
             state = try decoder.decode(BudgetPalLocalState.self, from: data)
+            restoreCachedProfileSession()
             lastError = nil
         } catch {
             lastError = "Could not load local budget data."
+        }
+    }
+
+    private func restoreCachedProfileSession() {
+        guard let session = try? profileSessionStore.loadSession() else { return }
+        if state.accountProfile.profileID == session.profileID {
+            state.accountProfile.sessionState = session.isExpired ? .offlineAvailable : .signedIn
+            state.accountProfile.syncStatus = state.accountProfile.syncStatus == .syncing ? .offlineQueued : state.accountProfile.syncStatus
         }
     }
 
@@ -424,6 +609,104 @@ final class BudgetPalStore: ObservableObject {
             save()
         } catch {
             lastError = "Could not create local account."
+        }
+    }
+
+    func createAccountProfile(email: String, password: String, homeCurrency: SupportedCurrency) async {
+        await authenticateProfile(mode: .signUp, email: email, password: password, homeCurrency: homeCurrency)
+    }
+
+    func signInAccountProfile(email: String, password: String, homeCurrency: SupportedCurrency? = nil) async {
+        await authenticateProfile(mode: .signIn, email: email, password: password, homeCurrency: homeCurrency)
+    }
+
+    private enum ProfileAuthMode {
+        case signUp
+        case signIn
+    }
+
+    private func authenticateProfile(
+        mode: ProfileAuthMode,
+        email: String,
+        password: String,
+        homeCurrency: SupportedCurrency?
+    ) async {
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedEmail.isEmpty, !password.isEmpty else {
+            lastError = "Enter an email and password."
+            return
+        }
+
+        state.accountProfile.syncStatus = .signingIn
+        state.accountProfile.sessionState = .signedOut
+        save()
+        do {
+            let session: ProfileAuthSession
+            switch mode {
+            case .signUp:
+                session = try await profileSyncService.signUp(email: trimmedEmail, password: password)
+            case .signIn:
+                session = try await profileSyncService.signIn(email: trimmedEmail, password: password)
+            }
+            try profileSessionStore.saveSession(session)
+            let currencyCode = homeCurrency?.rawValue ?? state.preferences.currencyCode
+            state.localAccount = LocalAccountState(
+                createdAt: state.localAccount.createdAt ?? Date(),
+                homeCurrencyCode: currencyCode,
+                sessionExpiresAt: Date().addingTimeInterval(sessionDuration)
+            )
+            state.preferences = try BudgetPreferences(
+                cadence: state.preferences.cadence,
+                currencyCode: currencyCode,
+                remindersEnabled: state.preferences.remindersEnabled,
+                aiParsingEnabled: state.preferences.aiParsingEnabled,
+                cloudSyncEnabled: true,
+                gmailSyncEnabled: state.preferences.gmailSyncEnabled
+            )
+            state.accountProfile = AccountProfileState(
+                profileID: session.profileID,
+                email: session.email.isEmpty ? trimmedEmail : session.email,
+                sessionState: .signedIn,
+                signedInAt: session.signedInAt,
+                lastSyncAt: state.accountProfile.lastSyncAt,
+                syncStatus: .syncing,
+                deviceID: state.accountProfile.deviceID,
+                syncCursor: state.accountProfile.syncCursor
+            )
+            try await pullProfileChanges(using: session)
+            if mode == .signUp {
+                try await pushProfileSnapshot(using: session)
+                state.pendingProfileSyncRecords.removeAll()
+            }
+            state.accountProfile.syncStatus = .idle
+            state.cloudSyncStatus = CloudSyncStatusSummary(state: .idle, lastSuccessfulSyncAt: state.accountProfile.lastSyncAt)
+            lastError = nil
+            save()
+        } catch {
+            state.accountProfile.syncStatus = .failed
+            state.accountProfile.sessionState = .signedOut
+            let authErrorMessage = profileAuthErrorMessage(error, mode: mode)
+            save()
+            lastError = authErrorMessage
+        }
+    }
+
+    private func profileAuthErrorMessage(_ error: Error, mode: ProfileAuthMode) -> String {
+        guard let serviceError = error as? BudgetPalServiceError else {
+            return mode == .signUp ? "Could not create profile." : "Could not sign in."
+        }
+        switch serviceError {
+        case .emailConfirmationRequired:
+            return "Check your email to confirm your BudgetPal profile, then sign in."
+        case let .supabaseRequestFailed(status, message):
+            if status == 429 {
+                return "Supabase email rate limit hit. Wait a bit or configure SMTP in Supabase, then try again."
+            }
+            return message
+        case .missingSupabaseConfiguration:
+            return "Supabase is not configured for this build."
+        default:
+            return mode == .signUp ? "Could not create profile." : "Could not sign in."
         }
     }
 
@@ -473,6 +756,7 @@ final class BudgetPalStore: ObservableObject {
             if remindersEnabled && requestsSystemNotifications {
                 UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
             }
+            try enqueueProfileUpsert(kind: .budgetPreferences, id: "current", payload: state.preferences)
             reconcileReminders()
             save()
         } catch {
@@ -480,36 +764,77 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
-    func addIncome(name: String, amountText: String, date: Date, repeatsMonthly: Bool, currencyCode: String? = nil) {
+    func addIncome(
+        name: String,
+        amountText: String,
+        amountType: IncomeAmountType = .fixed,
+        date: Date,
+        repeatsMonthly: Bool,
+        currencyCode: String? = nil
+    ) {
         do {
             let income = try Income(
                 name: name,
                 amount: try money(from: amountText, currencyCode: currencyCode),
+                amountType: amountType,
                 receivedDate: date,
                 recurrence: repeatsMonthly ? try RecurrenceRule(frequency: .monthly) : nil,
                 categoryID: state.categories.first { $0.kind == .income }?.id
             )
             state.income.append(income)
+            try enqueueProfileUpsert(kind: .income, id: income.id.uuidString, payload: income)
             save()
         } catch {
             lastError = "Could not save income."
         }
     }
 
-    func updateIncome(id: UUID, name: String, amountText: String, date: Date, repeatsMonthly: Bool, currencyCode: String? = nil) {
+    func updateIncome(
+        id: UUID,
+        name: String,
+        amountText: String,
+        amountType: IncomeAmountType = .fixed,
+        date: Date,
+        repeatsMonthly: Bool,
+        currencyCode: String? = nil
+    ) {
         guard let index = state.income.firstIndex(where: { $0.id == id }) else { return }
         do {
             state.income[index] = try Income(
                 id: id,
                 name: name,
                 amount: try money(from: amountText, currencyCode: currencyCode),
+                amountType: amountType,
                 receivedDate: date,
                 recurrence: repeatsMonthly ? try RecurrenceRule(frequency: .monthly) : nil,
                 categoryID: state.income[index].categoryID
             )
+            try enqueueProfileUpsert(kind: .income, id: id.uuidString, payload: state.income[index])
             save()
         } catch {
             lastError = "Could not update income."
+        }
+    }
+
+    func setIncomeActualAmount(
+        incomeID: UUID,
+        occurrenceDate: Date,
+        amountText: String,
+        currencyCode: String? = nil
+    ) {
+        guard state.income.contains(where: { $0.id == incomeID }) else { return }
+        do {
+            let override = IncomeAmountOverride(
+                incomeID: incomeID,
+                occurrenceDate: occurrenceDate,
+                actualAmount: try money(from: amountText, currencyCode: currencyCode)
+            )
+            state.incomeAmountOverrides.removeAll { $0.id == override.id }
+            state.incomeAmountOverrides.append(override)
+            try enqueueProfileUpsert(kind: .incomeAmountOverride, id: override.id, payload: override)
+            save()
+        } catch {
+            lastError = "Could not save income actual amount."
         }
     }
 
@@ -538,8 +863,11 @@ final class BudgetPalStore: ObservableObject {
             )
             state.bills.append(bill)
             if reminderEnabled {
-                state.reminderPreferences.append(try ReminderPreference(billID: bill.id))
+                let preference = try ReminderPreference(billID: bill.id)
+                state.reminderPreferences.append(preference)
+                try enqueueProfileUpsert(kind: .reminderPreference, id: preference.id.uuidString, payload: preference)
             }
+            try enqueueProfileUpsert(kind: .bill, id: bill.id.uuidString, payload: bill)
             reconcileReminders()
             save()
         } catch {
@@ -574,6 +902,7 @@ final class BudgetPalStore: ObservableObject {
                 categoryID: categoryID
             )
             setReminderEnabled(reminderEnabled, for: id)
+            try enqueueProfileUpsert(kind: .bill, id: id.uuidString, payload: state.bills[index])
             reconcileReminders()
             save()
         } catch {
@@ -590,6 +919,7 @@ final class BudgetPalStore: ObservableObject {
                 categoryID: categoryID
             )
             state.expenses.append(expense)
+            try enqueueProfileUpsert(kind: .expense, id: expense.id.uuidString, payload: expense)
             save()
         } catch {
             lastError = "Could not save expense."
@@ -606,6 +936,7 @@ final class BudgetPalStore: ObservableObject {
                 spentAt: date,
                 categoryID: categoryID
             )
+            try enqueueProfileUpsert(kind: .expense, id: id.uuidString, payload: state.expenses[index])
             save()
         } catch {
             lastError = "Could not update expense."
@@ -748,7 +1079,9 @@ final class BudgetPalStore: ObservableObject {
 
     func addCategory(name: String, kind: CategoryKind) {
         do {
-            state.categories.append(try BudgetCategory(name: name, kind: kind))
+            let category = try BudgetCategory(name: name, kind: kind)
+            state.categories.append(category)
+            try enqueueProfileUpsert(kind: .category, id: category.id.uuidString, payload: category)
             save()
         } catch {
             lastError = "Could not save category."
@@ -757,6 +1090,7 @@ final class BudgetPalStore: ObservableObject {
 
     func deleteCategory(id: UUID) {
         state.categories.removeAll { $0.id == id }
+        enqueueProfileTombstone(kind: .category, id: id.uuidString)
         save()
     }
 
@@ -1203,6 +1537,7 @@ final class BudgetPalStore: ObservableObject {
             state.merchantWatchlist.removeAll { $0.senderDomain == entry.senderDomain }
             state.merchantWatchlist.append(entry)
             state.merchantWatchlist.sort { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+            try enqueueProfileUpsert(kind: .merchantWatchlist, id: entry.id.uuidString, payload: entry)
             lastError = nil
             save()
         } catch {
@@ -1232,6 +1567,7 @@ final class BudgetPalStore: ObservableObject {
                 updatedAt: Date()
             )
             state.merchantWatchlist.sort { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+            try enqueueProfileUpsert(kind: .merchantWatchlist, id: id.uuidString, payload: state.merchantWatchlist[index])
             lastError = nil
             save()
         } catch {
@@ -1240,26 +1576,40 @@ final class BudgetPalStore: ObservableObject {
     }
 
     func deleteMerchantWatchlistEntries(at offsets: IndexSet) {
+        let ids = offsets.map { state.merchantWatchlist[$0].id }
         state.merchantWatchlist.removeOffsets(offsets)
+        ids.forEach { enqueueProfileTombstone(kind: .merchantWatchlist, id: $0.uuidString) }
         save()
     }
 
     func deleteIncome(at offsets: IndexSet) {
+        let ids = offsets.map { state.income[$0].id }
+        let removedOverrideIDs = state.incomeAmountOverrides.filter { ids.contains($0.incomeID) }.map(\.id)
         state.income.removeOffsets(offsets)
+        state.incomeAmountOverrides.removeAll { ids.contains($0.incomeID) }
+        ids.forEach { enqueueProfileTombstone(kind: .income, id: $0.uuidString) }
+        removedOverrideIDs.forEach { enqueueProfileTombstone(kind: .incomeAmountOverride, id: $0) }
         save()
     }
 
     func deleteBills(at offsets: IndexSet) {
         let ids = offsets.map { state.bills[$0].id }
+        let removedOverrideIDs = state.paymentOverrides.filter { ids.contains($0.billID) }.map(\.id)
+        let removedReminderIDs = state.reminderPreferences.filter { ids.contains($0.billID) }.map(\.id)
         state.bills.removeOffsets(offsets)
         state.paymentOverrides.removeAll { ids.contains($0.billID) }
         state.reminderPreferences.removeAll { ids.contains($0.billID) }
+        ids.forEach { enqueueProfileTombstone(kind: .bill, id: $0.uuidString) }
+        removedOverrideIDs.forEach { enqueueProfileTombstone(kind: .paymentStateChange, id: $0) }
+        removedReminderIDs.forEach { enqueueProfileTombstone(kind: .reminderPreference, id: $0.uuidString) }
         reconcileReminders()
         save()
     }
 
     func deleteExpenses(at offsets: IndexSet) {
+        let ids = offsets.map { state.expenses[$0].id }
         state.expenses.removeOffsets(offsets)
+        ids.forEach { enqueueProfileTombstone(kind: .expense, id: $0.uuidString) }
         save()
     }
 
@@ -1282,6 +1632,8 @@ final class BudgetPalStore: ObservableObject {
         )
         state.paymentOverrides.removeAll { $0.id == key }
         state.paymentOverrides.append(override)
+        try? enqueueProfileUpsert(kind: .paymentStateChange, id: override.id, payload: override)
+        reconcileReminders()
         save()
     }
 
@@ -1316,15 +1668,76 @@ final class BudgetPalStore: ObservableObject {
         save()
     }
 
+    func beginAIBetaSignInRequest() {
+        state.aiBetaAccess.signInState = AIBetaSignInState(
+            status: .requesting,
+            lastAttemptAt: Date()
+        )
+        lastError = nil
+        save()
+    }
+
     func completeAIBetaSignIn(appleUserID: String, identityToken: String, email: String? = nil) async {
         state.aiBetaAccess.identity = AIBetaIdentity(
             appleUserID: appleUserID,
             identityToken: identityToken,
             email: email
         )
+        state.aiBetaAccess.signInState = AIBetaSignInState(
+            status: .succeeded,
+            lastAttemptAt: state.aiBetaAccess.signInState.lastAttemptAt,
+            lastCompletedAt: Date(),
+            appleUserID: appleUserID,
+            emailWasReturned: email != nil,
+            identityTokenWasReturned: true,
+            message: "Apple sign-in completed."
+        )
         save()
         await refreshAIBetaFeatureFlags()
     }
+
+    func completeAIBetaSignInMissingToken(appleUserID: String?, emailWasReturned: Bool) {
+        state.aiBetaAccess.signInState = AIBetaSignInState(
+            status: .failed,
+            lastAttemptAt: state.aiBetaAccess.signInState.lastAttemptAt,
+            lastCompletedAt: Date(),
+            appleUserID: appleUserID,
+            emailWasReturned: emailWasReturned,
+            identityTokenWasReturned: false,
+            message: "Apple sign-in did not return an identity token."
+        )
+        save()
+        lastError = "Apple sign-in did not return an identity token."
+    }
+
+    #if DEBUG
+    func completeLocalAIBetaSignInForDebug() async {
+        guard let token = Self.debugUnsignedAppleIdentityToken(subject: "local-ai-beta") else {
+            lastError = "Could not create local AI beta token."
+            return
+        }
+        state.aiBetaAccess.identity = AIBetaIdentity(
+            appleUserID: "local-ai-beta",
+            identityToken: token
+        )
+        state.aiBetaAccess.signInState = AIBetaSignInState(
+            status: .succeeded,
+            lastAttemptAt: state.aiBetaAccess.signInState.lastAttemptAt,
+            lastCompletedAt: Date(),
+            appleUserID: "local-ai-beta",
+            emailWasReturned: false,
+            identityTokenWasReturned: true,
+            message: "Local AI beta enabled for this debug build."
+        )
+        applyAIBetaFeatureFlags(AIBetaFeatureFlags(
+            aiBetaEnabled: true,
+            aiParsingEnabled: true,
+            aiAssistEnabled: true,
+            reason: "local_debug"
+        ))
+        lastError = nil
+    }
+    #endif
 
     func refreshAIBetaFeatureFlags() async {
         do {
@@ -1359,6 +1772,23 @@ final class BudgetPalStore: ObservableObject {
         save()
     }
 
+    func recordAIBetaSignInFailure(_ error: Error) {
+        let nsError = error as NSError
+        let message = nsError.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isCancelled = nsError.domain == "com.apple.AuthenticationServices.AuthorizationError"
+            && nsError.code == 1001
+        state.aiBetaAccess.signInState = AIBetaSignInState(
+            status: isCancelled ? .cancelled : .failed,
+            lastAttemptAt: state.aiBetaAccess.signInState.lastAttemptAt,
+            lastCompletedAt: Date(),
+            errorDomain: nsError.domain,
+            errorCode: nsError.code,
+            message: message.isEmpty ? nil : message
+        )
+        save()
+        lastError = isCancelled ? nil : "Apple sign-in failed: \(message.isEmpty ? "Unknown error." : message)"
+    }
+
     func applyAIBetaFeatureFlags(_ flags: AIBetaFeatureFlags) {
         state.aiBetaAccess.flags = flags
         state.aiBetaAccess.lastCheckedAt = Date()
@@ -1376,6 +1806,34 @@ final class BudgetPalStore: ObservableObject {
         }
         return "Enable OpenAI automations before using AI assistance."
     }
+
+    #if DEBUG
+    private static func debugUnsignedAppleIdentityToken(subject: String) -> String? {
+        let header: [String: Any] = ["alg": "none", "typ": "JWT"]
+        let payload: [String: Any] = [
+            "iss": "https://appleid.apple.com",
+            "sub": subject,
+            "aud": BudgetPalConfiguration.bundleIdentifier,
+            "exp": Int(Date().addingTimeInterval(60 * 60 * 24).timeIntervalSince1970)
+        ]
+        guard let headerData = try? JSONSerialization.data(withJSONObject: header),
+              let payloadData = try? JSONSerialization.data(withJSONObject: payload) else {
+            return nil
+        }
+        return [
+            base64URLEncodedString(from: headerData),
+            base64URLEncodedString(from: payloadData),
+            ""
+        ].joined(separator: ".")
+    }
+
+    private static func base64URLEncodedString(from data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+    #endif
 
     func disconnectGmail() {
         Task {
@@ -1429,10 +1887,146 @@ final class BudgetPalStore: ObservableObject {
                 cloudSyncEnabled: enabled,
                 gmailSyncEnabled: state.preferences.gmailSyncEnabled
             )
+            try enqueueProfileUpsert(kind: .budgetPreferences, id: "current", payload: state.preferences)
         } catch {
             lastError = "Could not update cloud sync setting."
         }
         save()
+    }
+
+    func syncProfileNow() async {
+        guard state.accountProfile.isConfigured else {
+            lastError = "Sign in to a BudgetPal profile before syncing."
+            return
+        }
+        guard var session = try? profileSessionStore.loadSession() else {
+            state.accountProfile.sessionState = .offlineAvailable
+            state.accountProfile.syncStatus = .offlineQueued
+            lastError = "Profile session is unavailable on this device."
+            save()
+            return
+        }
+
+        state.accountProfile.syncStatus = .syncing
+        save()
+        do {
+            if session.isExpired {
+                session = try await profileSyncService.refreshSession(session)
+                try profileSessionStore.saveSession(session)
+            }
+            try await pullProfileChanges(using: session)
+            try await pushProfilePendingMutations(using: session)
+            state.accountProfile.sessionState = .signedIn
+            state.accountProfile.syncStatus = .idle
+            state.cloudSyncStatus = CloudSyncStatusSummary(state: .idle, lastSuccessfulSyncAt: state.accountProfile.lastSyncAt)
+            lastError = nil
+            save()
+        } catch {
+            state.accountProfile.sessionState = .offlineAvailable
+            state.accountProfile.syncStatus = .offlineQueued
+            state.cloudSyncStatus = CloudSyncStatusSummary(state: .offlineQueued, pendingTrustedMutationCount: 1)
+            lastError = "Could not sync profile. Changes will stay on this device until sync works again."
+            save()
+        }
+    }
+
+    func signOutAccountProfile() async {
+        let session = try? profileSessionStore.loadSession()
+        do {
+            try await profileSyncService.signOut(session)
+        } catch {
+            lastError = "Could not sign out remotely."
+        }
+        try? profileSessionStore.deleteSession()
+        state.accountProfile = state.accountProfile.signedOutKeepingDevice()
+        state.preferences = (try? BudgetPreferences(
+            cadence: state.preferences.cadence,
+            currencyCode: state.preferences.currencyCode,
+            remindersEnabled: state.preferences.remindersEnabled,
+            aiParsingEnabled: state.preferences.aiParsingEnabled,
+            cloudSyncEnabled: false,
+            gmailSyncEnabled: state.preferences.gmailSyncEnabled
+        )) ?? state.preferences
+        save()
+    }
+
+    func deleteAccountProfileAndLocalData() async {
+        let session = try? profileSessionStore.loadSession()
+        do {
+            if let session {
+                try await profileSyncService.deleteAccount(session: session)
+            }
+            try? profileSessionStore.deleteSession()
+            deleteLocalData()
+        } catch {
+            lastError = "Could not delete profile data."
+        }
+    }
+
+    private func pullProfileChanges(using session: ProfileAuthSession) async throws {
+        let changes = try await profileSyncService.pullChanges(session: session, since: state.accountProfile.syncCursor)
+        try applyProfileSyncRecords(changes.records)
+        let cursor = changes.serverCursor ?? changes.records.map(\.updatedAt).max()
+        state.accountProfile.syncCursor = cursor ?? state.accountProfile.syncCursor
+        state.accountProfile.lastSyncAt = Date()
+    }
+
+    private func pushProfileSnapshot(using session: ProfileAuthSession) async throws {
+        let records = try profileSyncSnapshotRecords(updatedAt: Date())
+        let changes = try await profileSyncService.push(records: records, session: session)
+        state.accountProfile.syncCursor = changes.serverCursor ?? records.map(\.updatedAt).max()
+        state.accountProfile.lastSyncAt = Date()
+    }
+
+    private func pushProfilePendingMutations(using session: ProfileAuthSession) async throws {
+        let records = state.pendingProfileSyncRecords
+        guard !records.isEmpty else {
+            state.accountProfile.lastSyncAt = Date()
+            return
+        }
+        let changes = try await profileSyncService.push(records: records, session: session)
+        let pushedIDs = Set(records.map(\.id))
+        state.pendingProfileSyncRecords.removeAll { pushedIDs.contains($0.id) }
+        state.accountProfile.syncCursor = changes.serverCursor ?? records.map(\.updatedAt).max()
+        state.accountProfile.lastSyncAt = Date()
+    }
+
+    private var shouldQueueProfileSyncMutation: Bool {
+        state.accountProfile.isConfigured && state.preferences.cloudSyncEnabled
+    }
+
+    private func enqueueProfileUpsert<Payload: Encodable>(
+        kind: SyncableRecordKind,
+        id: String,
+        payload: Payload
+    ) throws {
+        guard shouldQueueProfileSyncMutation else { return }
+        let record = try syncRecord(kind: kind, id: id, payload: payload, updatedAt: Date())
+        upsertPendingProfileMutation(record)
+    }
+
+    private func enqueueProfileTombstone(kind: SyncableRecordKind, id: String) {
+        guard shouldQueueProfileSyncMutation else { return }
+        guard let record = try? ProfileSyncRecord(
+            id: "\(kind.rawValue):\(id)",
+            recordKind: kind,
+            trustedRecordID: id,
+            updatedAt: Date(),
+            deletedAt: Date(),
+            deviceID: state.accountProfile.deviceID,
+            payloadData: nil
+        ) else { return }
+        upsertPendingProfileMutation(record)
+    }
+
+    private func upsertPendingProfileMutation(_ record: ProfileSyncRecord) {
+        state.pendingProfileSyncRecords.removeAll { $0.id == record.id }
+        state.pendingProfileSyncRecords.append(record)
+        state.accountProfile.syncStatus = .offlineQueued
+        state.cloudSyncStatus = CloudSyncStatusSummary(
+            state: .offlineQueued,
+            pendingTrustedMutationCount: state.pendingProfileSyncRecords.count
+        )
     }
 
     func setGmailSyncEnabled(_ enabled: Bool) {
@@ -1445,6 +2039,7 @@ final class BudgetPalStore: ObservableObject {
                 cloudSyncEnabled: state.preferences.cloudSyncEnabled,
                 gmailSyncEnabled: enabled
             )
+            try enqueueProfileUpsert(kind: .budgetPreferences, id: "current", payload: state.preferences)
         } catch {
             lastError = "Could not update Gmail sync setting."
         }
@@ -1518,6 +2113,7 @@ final class BudgetPalStore: ObservableObject {
         var credentialDeletionFailed = false
         do {
             try credentialStore.deletePassword()
+            try profileSessionStore.deleteSession()
         } catch {
             credentialDeletionFailed = true
         }
@@ -1525,6 +2121,120 @@ final class BudgetPalStore: ObservableObject {
         save()
         if credentialDeletionFailed {
             lastError = "Could not delete local account password."
+        }
+    }
+
+    private func profileSyncSnapshotRecords(updatedAt: Date) throws -> [ProfileSyncRecord] {
+        var records: [ProfileSyncRecord] = []
+        records += try state.income.map { try syncRecord(kind: .income, id: $0.id.uuidString, payload: $0, updatedAt: updatedAt) }
+        records += try state.incomeAmountOverrides.map { try syncRecord(kind: .incomeAmountOverride, id: $0.id, payload: $0, updatedAt: updatedAt) }
+        records += try state.bills.map { try syncRecord(kind: .bill, id: $0.id.uuidString, payload: $0, updatedAt: updatedAt) }
+        records += try state.expenses.map { try syncRecord(kind: .expense, id: $0.id.uuidString, payload: $0, updatedAt: updatedAt) }
+        records += try state.categories.map { try syncRecord(kind: .category, id: $0.id.uuidString, payload: $0, updatedAt: updatedAt) }
+        records += try state.paymentOverrides.map { try syncRecord(kind: .paymentStateChange, id: $0.id, payload: $0, updatedAt: updatedAt) }
+        records += try state.reminderPreferences.map { try syncRecord(kind: .reminderPreference, id: $0.id.uuidString, payload: $0, updatedAt: updatedAt) }
+        records += try state.merchantWatchlist.map { try syncRecord(kind: .merchantWatchlist, id: $0.id.uuidString, payload: $0, updatedAt: updatedAt) }
+        records.append(try syncRecord(kind: .budgetPeriod, id: state.budgetPeriod.id.uuidString, payload: state.budgetPeriod, updatedAt: updatedAt))
+        records.append(try syncRecord(kind: .budgetPreferences, id: "current", payload: state.preferences, updatedAt: updatedAt))
+        records.append(try syncRecord(kind: .accountProfile, id: state.accountProfile.deviceID, payload: state.accountProfile, updatedAt: updatedAt))
+        return records
+    }
+
+    private func syncRecord<Payload: Encodable>(
+        kind: SyncableRecordKind,
+        id: String,
+        payload: Payload,
+        updatedAt: Date
+    ) throws -> ProfileSyncRecord {
+        try ProfileSyncRecord(
+            id: "\(kind.rawValue):\(id)",
+            recordKind: kind,
+            trustedRecordID: id,
+            updatedAt: updatedAt,
+            deviceID: state.accountProfile.deviceID,
+            payloadData: try encoder.encode(payload)
+        )
+    }
+
+    private func applyProfileSyncRecords(_ records: [ProfileSyncRecord]) throws {
+        for record in records.sorted(by: { $0.updatedAt < $1.updatedAt }) {
+            if record.isDeleted {
+                applyProfileTombstone(record)
+            } else {
+                try applyProfileRecord(record)
+            }
+        }
+        reconcileReminders()
+    }
+
+    private func applyProfileTombstone(_ record: ProfileSyncRecord) {
+        switch record.recordKind {
+        case .income:
+            state.income.removeAll { $0.id.uuidString == record.trustedRecordID }
+            state.incomeAmountOverrides.removeAll { $0.incomeID.uuidString == record.trustedRecordID }
+        case .incomeAmountOverride:
+            state.incomeAmountOverrides.removeAll { $0.id == record.trustedRecordID }
+        case .bill:
+            state.bills.removeAll { $0.id.uuidString == record.trustedRecordID }
+        case .expense:
+            state.expenses.removeAll { $0.id.uuidString == record.trustedRecordID }
+        case .category:
+            state.categories.removeAll { $0.id.uuidString == record.trustedRecordID }
+        case .paymentStateChange:
+            state.paymentOverrides.removeAll { $0.id == record.trustedRecordID }
+        case .reminderPreference:
+            state.reminderPreferences.removeAll { $0.id.uuidString == record.trustedRecordID }
+        case .merchantWatchlist:
+            state.merchantWatchlist.removeAll { $0.id.uuidString == record.trustedRecordID }
+        default:
+            break
+        }
+    }
+
+    private func applyProfileRecord(_ record: ProfileSyncRecord) throws {
+        guard let payload = record.payloadData else { return }
+        switch record.recordKind {
+        case .income:
+            upsert(try decoder.decode(Income.self, from: payload), in: &state.income)
+        case .incomeAmountOverride:
+            upsert(try decoder.decode(IncomeAmountOverride.self, from: payload), in: &state.incomeAmountOverrides)
+        case .bill:
+            upsert(try decoder.decode(Bill.self, from: payload), in: &state.bills)
+        case .expense:
+            upsert(try decoder.decode(Expense.self, from: payload), in: &state.expenses)
+        case .category:
+            upsert(try decoder.decode(BudgetCategory.self, from: payload), in: &state.categories)
+        case .budgetPeriod:
+            state.budgetPeriod = try decoder.decode(BudgetPeriod.self, from: payload)
+        case .paymentStateChange:
+            upsert(try decoder.decode(BillPaymentOverride.self, from: payload), in: &state.paymentOverrides)
+        case .reminderPreference:
+            upsert(try decoder.decode(ReminderPreference.self, from: payload), in: &state.reminderPreferences)
+        case .budgetPreferences:
+            let remote = try decoder.decode(BudgetPreferences.self, from: payload)
+            state.preferences = try BudgetPreferences(
+                cadence: remote.cadence,
+                currencyCode: remote.currencyCode,
+                remindersEnabled: remote.remindersEnabled,
+                aiParsingEnabled: state.preferences.aiParsingEnabled,
+                cloudSyncEnabled: state.preferences.cloudSyncEnabled,
+                gmailSyncEnabled: state.preferences.gmailSyncEnabled
+            )
+        case .merchantWatchlist:
+            upsert(try decoder.decode(MerchantWatchlistEntry.self, from: payload), in: &state.merchantWatchlist)
+            state.merchantWatchlist.sort { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        case .accountProfile:
+            break
+        default:
+            break
+        }
+    }
+
+    private func upsert<T: Identifiable & Equatable>(_ value: T, in array: inout [T]) where T.ID: Equatable {
+        if let index = array.firstIndex(where: { $0.id == value.id }) {
+            array[index] = value
+        } else {
+            array.append(value)
         }
     }
 
@@ -1565,6 +2275,24 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
+    func incomeAmountLabel(_ income: Income) -> String {
+        switch income.amountType {
+        case .fixed:
+            return money(income.amount)
+        case .variableEstimate:
+            return "Est. \(money(income.amount))"
+        }
+    }
+
+    func incomeAmountLabel(_ occurrence: IncomeOccurrence) -> String {
+        switch occurrence.amountType {
+        case .fixed:
+            return money(occurrence.amount)
+        case .variableEstimate:
+            return occurrence.isActualAmount ? money(occurrence.amount) : "Est. \(money(occurrence.amount))"
+        }
+    }
+
     func reviewTitle(for item: ReviewQueueItem) -> String {
         item.proposal.merchantOrPayee ?? item.proposal.kind.rawValue.capitalized
     }
@@ -1589,16 +2317,25 @@ final class BudgetPalStore: ObservableObject {
             if !state.reminderPreferences.contains(where: { $0.billID == billID }) {
                 if let preference = try? ReminderPreference(billID: billID) {
                     state.reminderPreferences.append(preference)
+                    try? enqueueProfileUpsert(kind: .reminderPreference, id: preference.id.uuidString, payload: preference)
                 }
             }
         } else {
+            let removedIDs = state.reminderPreferences.filter { $0.billID == billID }.map(\.id)
             state.reminderPreferences.removeAll { $0.billID == billID }
+            removedIDs.forEach { enqueueProfileTombstone(kind: .reminderPreference, id: $0.uuidString) }
         }
     }
 
     private func reconcileReminders() {
+        let billOccurrences = RecurrenceOccurrenceGenerator.billOccurrences(
+            from: state.bills,
+            in: state.budgetPeriod,
+            paymentOverrides: state.paymentOverrides
+        )
         reminderScheduler.reconcile(
             bills: state.bills,
+            billOccurrences: billOccurrences,
             preferences: state.reminderPreferences,
             enabled: state.preferences.remindersEnabled
         )
@@ -1622,8 +2359,10 @@ final class BudgetPalStore: ObservableObject {
         switch trustedRecord {
         case let .income(income):
             state.income.append(income)
+            try? enqueueProfileUpsert(kind: .income, id: income.id.uuidString, payload: income)
         case let .bill(bill):
             state.bills.append(bill)
+            try? enqueueProfileUpsert(kind: .bill, id: bill.id.uuidString, payload: bill)
         case let .expense(expense):
             if !state.expenses.contains(where: { existing in
                 existing.name == expense.name &&
@@ -1631,6 +2370,7 @@ final class BudgetPalStore: ObservableObject {
                     Calendar.current.isDate(existing.spentAt, inSameDayAs: expense.spentAt)
             }) {
                 state.expenses.append(expense)
+                try? enqueueProfileUpsert(kind: .expense, id: expense.id.uuidString, payload: expense)
             }
         }
     }

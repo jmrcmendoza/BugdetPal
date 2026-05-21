@@ -30,6 +30,12 @@ private enum RecordSheet: Identifiable {
     }
 }
 
+private struct IncomeActualDraft: Identifiable {
+    var occurrence: IncomeOccurrence
+
+    var id: String { occurrence.id }
+}
+
 private enum RootTab: CaseIterable {
     case dashboard
     case records
@@ -70,7 +76,7 @@ private struct RootView: View {
                 LockView()
             } else {
                 selectedContent
-                .safeAreaInset(edge: .bottom) {
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     FloatingFooter(
                         selectedTab: $selectedTab,
                         pendingReviewCount: store.pendingReviewCount,
@@ -139,9 +145,21 @@ private struct FloatingFooter: View {
     var addAction: () -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            footerButton(.dashboard)
-            footerButton(.records)
+        ZStack(alignment: .bottom) {
+            HStack(spacing: 0) {
+                footerButton(.dashboard)
+                footerButton(.records)
+
+                Color.clear
+                    .frame(maxWidth: .infinity)
+
+                footerButton(.inbox)
+                footerButton(.settings)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(height: 64)
+            .background(.regularMaterial, in: Capsule())
 
             Button(action: addAction) {
                 Image(systemName: "plus")
@@ -152,18 +170,11 @@ private struct FloatingFooter: View {
                     .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
             }
             .accessibilityLabel("Add record")
-            .frame(maxWidth: .infinity)
-            .offset(y: -14)
-
-            footerButton(.inbox)
-            footerButton(.settings)
+            .offset(y: -26)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
-        .background(.regularMaterial, in: Capsule())
+        .frame(height: FloatingFooterMetrics.reservedHeight, alignment: .bottom)
         .padding(.horizontal, 20)
-        .padding(.top, 10)
+        .padding(.bottom, 8)
     }
 
     private func footerButton(_ tab: RootTab) -> some View {
@@ -207,8 +218,31 @@ private struct FloatingFooter: View {
     }
 }
 
+private enum FloatingFooterMetrics {
+    static let reservedHeight: CGFloat = 128
+}
+
+private struct FooterListSpacer: View {
+    var body: some View {
+        Color.clear
+            .frame(height: FloatingFooterMetrics.reservedHeight)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+}
+
 private struct AccountSetupView: View {
     @EnvironmentObject private var store: BudgetPalStore
+    private enum Mode: String, CaseIterable, Identifiable {
+        case createProfile = "Create Profile"
+        case signIn = "Sign In"
+        case localOnly = "Local Only"
+
+        var id: String { rawValue }
+    }
+
+    @State private var mode: Mode = .createProfile
+    @State private var email = ""
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var homeCurrency: SupportedCurrency = .defaultHomeCurrency
@@ -216,9 +250,21 @@ private struct AccountSetupView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Account") {
-                    SecureField("Password", text: $password)
-                    SecureField("Confirm Password", text: $confirmPassword)
+                Section("Profile") {
+                    Picker("Mode", selection: $mode) {
+                        ForEach(Mode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    if mode != .localOnly {
+                        TextField("Email", text: $email)
+                            .autocorrectionDisabled()
+                    }
+                    SecureField(mode == .signIn ? "Password" : "Password", text: $password)
+                    if mode != .signIn {
+                        SecureField("Confirm Password", text: $confirmPassword)
+                    }
                 }
                 Section("Home Currency") {
                     Picker("Currency", selection: $homeCurrency) {
@@ -235,8 +281,8 @@ private struct AccountSetupView: View {
             .navigationTitle("Create Account")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        store.createLocalAccount(password: password, homeCurrency: homeCurrency)
+                    Button(actionTitle) {
+                        submit()
                     }
                     .disabled(!canCreate)
                 }
@@ -245,7 +291,33 @@ private struct AccountSetupView: View {
     }
 
     private var canCreate: Bool {
-        !password.isEmpty && password == confirmPassword
+        switch mode {
+        case .createProfile:
+            return !email.isEmpty && !password.isEmpty && password == confirmPassword
+        case .signIn:
+            return !email.isEmpty && !password.isEmpty
+        case .localOnly:
+            return !password.isEmpty && password == confirmPassword
+        }
+    }
+
+    private var actionTitle: String {
+        switch mode {
+        case .createProfile: return "Create"
+        case .signIn: return "Sign In"
+        case .localOnly: return "Create"
+        }
+    }
+
+    private func submit() {
+        switch mode {
+        case .createProfile:
+            Task { await store.createAccountProfile(email: email, password: password, homeCurrency: homeCurrency) }
+        case .signIn:
+            Task { await store.signInAccountProfile(email: email, password: password, homeCurrency: homeCurrency) }
+        case .localOnly:
+            store.createLocalAccount(password: password, homeCurrency: homeCurrency)
+        }
     }
 }
 
@@ -275,6 +347,7 @@ private struct LockView: View {
 
 private struct DashboardView: View {
     @EnvironmentObject private var store: BudgetPalStore
+    @State private var incomeActualDraft: IncomeActualDraft?
 
     var body: some View {
         NavigationStack {
@@ -298,6 +371,35 @@ private struct DashboardView: View {
                     StatRow(title: "Expenses", value: store.money(store.safeToSpend.periodExpenses))
                     StatRow(title: "Unpaid Bills", value: store.money(store.safeToSpend.unpaidBills))
                     StatRow(title: "Paid Bills", value: store.money(store.safeToSpend.paidBills))
+                }
+
+                Section("Income This Period") {
+                    if store.incomeOccurrences.isEmpty {
+                        Text("No income recorded for this period.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(store.incomeOccurrences) { income in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(income.name)
+                                    Text(store.shortDate(income.receivedDate))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(store.incomeAmountLabel(income))
+                                if income.amountType == .variableEstimate {
+                                    Button {
+                                        incomeActualDraft = IncomeActualDraft(occurrence: income)
+                                    } label: {
+                                        Image(systemName: "pencil.circle")
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Set actual income")
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Section("Upcoming Unpaid Bills") {
@@ -347,8 +449,13 @@ private struct DashboardView: View {
                         }
                     }
                 }
+
+                FooterListSpacer()
             }
             .navigationTitle("BudgetPal")
+            .sheet(item: $incomeActualDraft) { draft in
+                IncomeActualAmountView(occurrence: draft.occurrence)
+            }
         }
     }
 }
@@ -365,7 +472,7 @@ private struct RecordsView: View {
                         Button {
                             sheet = .income(income)
                         } label: {
-                            RecordRow(title: income.name, subtitle: store.shortDate(income.receivedDate), amount: store.money(income.amount))
+                            RecordRow(title: income.name, subtitle: store.shortDate(income.receivedDate), amount: store.incomeAmountLabel(income))
                         }
                     }
                     .onDelete { store.deleteIncome(at: $0) }
@@ -407,6 +514,8 @@ private struct RecordsView: View {
                         }
                     }
                 }
+
+                FooterListSpacer()
             }
             .navigationTitle("Records")
             .toolbar {
@@ -521,6 +630,8 @@ private struct ReviewInboxView: View {
                         }
                     }
                 }
+
+                FooterListSpacer()
             }
             .navigationTitle("Review Inbox")
         }
@@ -633,6 +744,27 @@ private struct SettingsView: View {
                     }
                 }
 
+                Section("Profile Sync") {
+                    if store.hasAccountProfile {
+                        StatRow(title: "Email", value: store.state.accountProfile.email ?? "Signed in")
+                        StatRow(title: "Status", value: store.state.accountProfile.syncStatus.rawValue)
+                        StatRow(title: "Last Sync", value: profileSyncLabel)
+                        Button("Sync Now") {
+                            Task { await store.syncProfileNow() }
+                        }
+                        Button("Sign Out") {
+                            Task { await store.signOutAccountProfile() }
+                        }
+                        Button("Delete Profile and Local Data", role: .destructive) {
+                            Task { await store.deleteAccountProfileAndLocalData() }
+                        }
+                    } else {
+                        Text("Use a BudgetPal profile to sync trusted records and watched merchants across devices.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("Privacy") {
                     Text("Budget records are local-first. Email and AI proposals require review before they affect Safe to Spend.")
                     if !store.safeToSpend.conversionWarnings.isEmpty {
@@ -654,6 +786,7 @@ private struct SettingsView: View {
                             Text("Enabled for this Apple ID.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            aiBetaStatusRows
                             Toggle("OpenAI automations", isOn: Binding(
                                 get: { store.state.aiParsingSettings.isEnabled },
                                 set: { store.setOpenAIAutomationsEnabled($0) }
@@ -668,13 +801,25 @@ private struct SettingsView: View {
                             Text("Invite-only beta. Gmail shared-pattern parsing remains available without AI access.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            aiBetaStatusRows
                             SignInWithAppleButton(.signIn) { request in
+                                store.beginAIBetaSignInRequest()
                                 request.requestedScopes = [.email]
                             } onCompletion: { result in
-                                if case let .success(authorization) = result,
-                                   let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
-                                   let tokenData = credential.identityToken,
-                                   let token = String(data: tokenData, encoding: .utf8) {
+                                switch result {
+                                case let .success(authorization):
+                                    guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential else {
+                                        store.completeAIBetaSignInMissingToken(appleUserID: nil, emailWasReturned: false)
+                                        return
+                                    }
+                                    guard let tokenData = credential.identityToken,
+                                          let token = String(data: tokenData, encoding: .utf8) else {
+                                        store.completeAIBetaSignInMissingToken(
+                                            appleUserID: credential.user,
+                                            emailWasReturned: credential.email != nil
+                                        )
+                                        return
+                                    }
                                     Task {
                                         await store.completeAIBetaSignIn(
                                             appleUserID: credential.user,
@@ -682,9 +827,17 @@ private struct SettingsView: View {
                                             email: credential.email
                                         )
                                     }
+                                case let .failure(error):
+                                    store.recordAIBetaSignInFailure(error)
                                 }
                             }
                             .frame(height: 44)
+                            #if DEBUG
+                            Button("Use local AI beta") {
+                                Task { await store.completeLocalAIBetaSignInForDebug() }
+                            }
+                            .font(.caption)
+                            #endif
                         }
                     }
                 }
@@ -693,6 +846,9 @@ private struct SettingsView: View {
                     StatRow(title: "Status", value: gmailStatus)
                     StatRow(title: "Client", value: "Configured")
                     StatRow(title: "Bundle", value: BudgetPalConfiguration.bundleIdentifier)
+                    Text("Gmail must be connected on each device. Your watched merchants can sync with your BudgetPal profile.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     NavigationLink("Watched Merchants") {
                         WatchedMerchantsView()
                     }
@@ -727,8 +883,21 @@ private struct SettingsView: View {
                         store.deleteLocalData()
                     }
                 }
+
+                FooterListSpacer()
             }
             .navigationTitle("Settings")
+        }
+    }
+
+    @ViewBuilder
+    private var aiBetaStatusRows: some View {
+        StatRow(title: "AI beta", value: store.aiBetaSignInStatusText)
+            .font(.caption)
+        ForEach(Array(store.aiBetaSignInDebugDetails.enumerated()), id: \.offset) { _, detail in
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -759,8 +928,18 @@ private struct SettingsView: View {
     }
 
     private var sessionExpiryLabel: String {
+        if store.state.accountProfile.canUseCachedSession {
+            return "Profile session"
+        }
         guard let date = store.state.localAccount.sessionExpiresAt else {
             return "Locked"
+        }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private var profileSyncLabel: String {
+        guard let date = store.state.accountProfile.lastSyncAt else {
+            return "Never"
         }
         return date.formatted(date: .abbreviated, time: .shortened)
     }
@@ -898,6 +1077,7 @@ private struct SupportView: View {
                 Text("Do not include balances, bill names, merchant names, raw email text, screenshots with account numbers, or OAuth tokens.")
             }
             Section("Data") {
+                Text("Deleting your BudgetPal profile removes synced profile records and the account identity. Local deletion removes data only on this device.")
                 Text("Disconnecting Gmail stops future scans and removes token state. Confirmed budget records stay until you delete them.")
                 Text("Deleting local data removes trusted records, proposals, reminder preferences, and local settings on this device.")
             }
@@ -1063,6 +1243,7 @@ private struct IncomeFormView: View {
     var income: Income?
     @State private var name: String
     @State private var amount: String
+    @State private var amountType: IncomeAmountType
     @State private var currencyCode: String
     @State private var date: Date
     @State private var repeatsMonthly: Bool
@@ -1073,6 +1254,7 @@ private struct IncomeFormView: View {
         self.income = income
         _name = State(initialValue: income?.name ?? "")
         _amount = State(initialValue: income.map { "\($0.amount.amount)" } ?? "")
+        _amountType = State(initialValue: income?.amountType ?? .fixed)
         _currencyCode = State(initialValue: income?.amount.currencyCode ?? SupportedCurrency.defaultHomeCurrency.rawValue)
         _date = State(initialValue: income?.receivedDate ?? Date())
         _repeatsMonthly = State(initialValue: income?.recurrence != nil)
@@ -1091,7 +1273,11 @@ private struct IncomeFormView: View {
                     }
                 }
                 TextField("Name", text: $name)
-                TextField("Amount", text: $amount)
+                Picker("Amount Type", selection: $amountType) {
+                    Text("Fixed").tag(IncomeAmountType.fixed)
+                    Text("Monthly Variable").tag(IncomeAmountType.variableEstimate)
+                }
+                TextField(amountType == .fixed ? "Amount" : "Estimated Amount", text: $amount)
                 CurrencyPicker(selection: $currencyCode)
                 DatePicker("Date", selection: $date, displayedComponents: .date)
                 Toggle("Repeats monthly", isOn: $repeatsMonthly)
@@ -1108,9 +1294,24 @@ private struct IncomeFormView: View {
 
     private func save() {
         if let income {
-            store.updateIncome(id: income.id, name: name, amountText: amount, date: date, repeatsMonthly: repeatsMonthly, currencyCode: currencyCode)
+            store.updateIncome(
+                id: income.id,
+                name: name,
+                amountText: amount,
+                amountType: amountType,
+                date: date,
+                repeatsMonthly: repeatsMonthly,
+                currencyCode: currencyCode
+            )
         } else {
-            store.addIncome(name: name, amountText: amount, date: date, repeatsMonthly: repeatsMonthly, currencyCode: currencyCode)
+            store.addIncome(
+                name: name,
+                amountText: amount,
+                amountType: amountType,
+                date: date,
+                repeatsMonthly: repeatsMonthly,
+                currencyCode: currencyCode
+            )
         }
         dismiss()
     }
@@ -1126,6 +1327,44 @@ private struct IncomeFormView: View {
             date = draft.date ?? date
             repeatsMonthly = draft.repeatsMonthly
         }
+    }
+}
+
+private struct IncomeActualAmountView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: BudgetPalStore
+    var occurrence: IncomeOccurrence
+    @State private var amount: String
+    @State private var currencyCode: String
+
+    init(occurrence: IncomeOccurrence) {
+        self.occurrence = occurrence
+        _amount = State(initialValue: occurrence.isActualAmount ? "\(occurrence.amount.amount)" : "")
+        _currencyCode = State(initialValue: occurrence.amount.currencyCode)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Text(occurrence.name)
+                Text(store.shortDate(occurrence.receivedDate))
+                    .foregroundStyle(.secondary)
+                TextField("Actual Amount", text: $amount)
+                CurrencyPicker(selection: $currencyCode)
+            }
+            .navigationTitle("Actual Income")
+            .toolbar { formToolbar(save: save, cancel: { dismiss() }) }
+        }
+    }
+
+    private func save() {
+        store.setIncomeActualAmount(
+            incomeID: occurrence.incomeID,
+            occurrenceDate: occurrence.receivedDate,
+            amountText: amount,
+            currencyCode: currencyCode
+        )
+        dismiss()
     }
 }
 

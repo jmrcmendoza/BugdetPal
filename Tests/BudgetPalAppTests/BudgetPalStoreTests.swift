@@ -40,6 +40,8 @@ final class BudgetPalStoreTests: XCTestCase {
 
         XCTAssertEqual(store.configuredAIParsingEndpointURL, BudgetPalConfiguration.aiParsingEndpointURL)
         XCTAssertEqual(store.configuredAIAssistanceEndpointURL, BudgetPalConfiguration.aiAssistanceEndpointURL)
+        XCTAssertEqual(BudgetPalConfiguration.supabaseURL, URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co"))
+        XCTAssertEqual(BudgetPalConfiguration.supabaseAnonKey, "sb_publishable_EdSvJBhFbGEtFCI6GFg2yQ_DuVU71hS")
     }
 
     func testTemporaryGmailSyncBoundaryStartsAtBeginningOfMayForBroaderEarlyScans() throws {
@@ -96,6 +98,257 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertFalse(reloaded.isUnlocked)
         reloaded.unlock(password: "private")
         XCTAssertTrue(reloaded.isUnlocked)
+    }
+
+    func testAccountProfileSignUpPersistsSessionAndPushesTrustedSnapshotOnly() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+
+        XCTAssertTrue(store.hasAccountProfile)
+        XCTAssertTrue(store.isUnlocked)
+        XCTAssertEqual(store.state.accountProfile.email, "user@example.com")
+        XCTAssertEqual(store.state.accountProfile.syncStatus, .idle)
+        XCTAssertEqual(sessionStore.savedSession?.refreshToken, "refresh")
+        let pushedKinds = Set(profileService.pushedRecords.map(\.recordKind))
+        XCTAssertTrue(pushedKinds.contains(.budgetPreferences))
+        XCTAssertTrue(pushedKinds.contains(.merchantWatchlist) || store.state.merchantWatchlist.isEmpty)
+        XCTAssertFalse(pushedKinds.contains(.proposedFinancialRecord))
+        XCTAssertFalse(pushedKinds.contains(.rawEmailContent))
+        XCTAssertFalse(pushedKinds.contains(.gmailOAuthToken))
+    }
+
+    func testAccountProfileSignUpShowsSupabaseRateLimitMessage() async throws {
+        let profileService = FakeProfileSyncService()
+        profileService.signUpError = BudgetPalServiceError.supabaseRequestFailed(429, "email rate limit exceeded")
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: MemoryProfileSessionStore(),
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+
+        XCTAssertFalse(store.hasAccountProfile)
+        XCTAssertEqual(store.lastError, "Supabase email rate limit hit. Wait a bit or configure SMTP in Supabase, then try again.")
+    }
+
+    func testAccountProfileSignUpShowsEmailConfirmationMessage() async throws {
+        let profileService = FakeProfileSyncService()
+        profileService.signUpError = BudgetPalServiceError.emailConfirmationRequired("user@example.com")
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: MemoryProfileSessionStore(),
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+
+        XCTAssertFalse(store.hasAccountProfile)
+        XCTAssertEqual(store.lastError, "Check your email to confirm your BudgetPal profile, then sign in.")
+    }
+
+    func testProfileSignInPullsTrustedRecordsAndWatchedMerchants() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let remoteCategory = try BudgetCategory(id: UUID(), name: "Subscriptions", kind: .expense)
+        let remoteWatch = try MerchantWatchlistEntry(
+            senderDomain: "steampowered.com",
+            displayName: "Steam",
+            defaultCategoryID: remoteCategory.id,
+            allowedRecordKinds: [.expense],
+            isEnabled: true
+        )
+        profileService.remoteRecords = [
+            try profileRecord(kind: .category, id: remoteCategory.id.uuidString, payload: remoteCategory),
+            try profileRecord(kind: .merchantWatchlist, id: remoteWatch.id.uuidString, payload: remoteWatch)
+        ]
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+
+        await store.signInAccountProfile(email: "user@example.com", password: "private")
+
+        XCTAssertTrue(store.state.categories.contains(remoteCategory))
+        XCTAssertTrue(store.state.merchantWatchlist.contains { $0.senderDomain == remoteWatch.senderDomain })
+        XCTAssertTrue(store.state.reviewQueue.items.isEmpty)
+        XCTAssertEqual(profileService.pullCallCount, 1)
+    }
+
+    func testProfileSignOutRemovesKeychainSessionButKeepsLocalTrustedData() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+        store.addIncome(name: "Salary", amountText: "1000", date: Date(), repeatsMonthly: false, currencyCode: "PHP")
+
+        await store.signOutAccountProfile()
+
+        XCTAssertFalse(store.hasAccountProfile)
+        XCTAssertNil(sessionStore.savedSession)
+        XCTAssertEqual(store.state.income.count, 1)
+    }
+
+    func testProfileRecordMutationsQueueAndSuccessfulSyncClearsThem() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+        profileService.pushedRecords.removeAll()
+
+        store.addIncome(name: "Salary", amountText: "1000", date: Date(), repeatsMonthly: false, currencyCode: "PHP")
+
+        XCTAssertEqual(store.state.pendingProfileSyncRecords.map(\.recordKind), [.income])
+        await store.syncProfileNow()
+
+        XCTAssertTrue(store.state.pendingProfileSyncRecords.isEmpty)
+        XCTAssertEqual(profileService.pushedRecords.map(\.recordKind), [.income])
+        XCTAssertEqual(store.state.accountProfile.syncStatus, .idle)
+    }
+
+    func testFailedProfilePushKeepsQueuedMutations() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+        store.addIncome(name: "Salary", amountText: "1000", date: Date(), repeatsMonthly: false, currencyCode: "PHP")
+        profileService.pushError = BudgetPalServiceError.invalidHTTPResponse
+
+        await store.syncProfileNow()
+
+        XCTAssertEqual(store.state.pendingProfileSyncRecords.count, 1)
+        XCTAssertEqual(store.state.accountProfile.syncStatus, .offlineQueued)
+        XCTAssertEqual(store.state.cloudSyncStatus.state, .offlineQueued)
+    }
+
+    func testProfileDeleteQueuesTombstoneAndRemoteTombstoneRemovesLocalRecord() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+        store.addIncome(name: "Salary", amountText: "1000", date: Date(), repeatsMonthly: false, currencyCode: "PHP")
+        let incomeID = try XCTUnwrap(store.state.income.first?.id)
+
+        store.deleteIncome(at: IndexSet(integer: 0))
+
+        let tombstone = try XCTUnwrap(store.state.pendingProfileSyncRecords.first { $0.recordKind == .income })
+        XCTAssertEqual(tombstone.trustedRecordID, incomeID.uuidString)
+        XCTAssertNotNil(tombstone.deletedAt)
+
+        let secondStore = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        let remoteIncome = try Income(
+            id: incomeID,
+            name: "Remote Salary",
+            amount: Money(amount: 1000, currencyCode: "PHP"),
+            receivedDate: Date()
+        )
+        profileService.remoteRecords = [
+            try profileRecord(kind: .income, id: incomeID.uuidString, payload: remoteIncome)
+        ]
+        secondStore.load()
+        await secondStore.signInAccountProfile(email: "user@example.com", password: "private")
+        XCTAssertTrue(secondStore.state.income.contains { $0.id == incomeID })
+        profileService.remoteRecords = [tombstone]
+
+        await secondStore.syncProfileNow()
+
+        XCTAssertFalse(secondStore.state.income.contains { $0.id == incomeID })
+    }
+
+    func testAccountDeletionClearsSessionAndLocalStateAfterServerDelete() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+        store.addIncome(name: "Salary", amountText: "1000", date: Date(), repeatsMonthly: false, currencyCode: "PHP")
+
+        await store.deleteAccountProfileAndLocalData()
+
+        XCTAssertTrue(profileService.deleteAccountCallCount == 1)
+        XCTAssertNil(sessionStore.savedSession)
+        XCTAssertFalse(store.hasAccountProfile)
+        XCTAssertTrue(store.state.income.isEmpty)
     }
 
     func testExpiredLocalAccountSessionRequiresPasswordAgain() throws {
@@ -225,6 +478,121 @@ final class BudgetPalStoreTests: XCTestCase {
 
         XCTAssertEqual(reloaded.state.aiBetaAccess.identity?.appleUserID, "apple-user")
         XCTAssertTrue(reloaded.state.aiBetaAccess.flags.aiBetaEnabled)
+        XCTAssertEqual(reloaded.state.aiBetaAccess.signInState.status, .succeeded)
+        XCTAssertTrue(reloaded.state.aiBetaAccess.signInState.identityTokenWasReturned)
+        XCTAssertTrue(reloaded.state.aiBetaAccess.signInState.emailWasReturned)
+    }
+
+    func testLocalAIBetaSignInEnablesDebugFlagsWithoutRemoteFeatureFlags() async throws {
+        let featureClient = FakeAIBetaFeatureFlagClient(error: BudgetPalServiceError.invalidHTTPResponse)
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiFeatureFlagClient: featureClient
+        )
+        store.load()
+
+        await store.completeLocalAIBetaSignInForDebug()
+        store.setOpenAIAutomationsEnabled(true)
+
+        XCTAssertTrue(store.hasAIBetaAccess)
+        XCTAssertTrue(store.state.aiBetaAccess.flags.aiParsingEnabled)
+        XCTAssertTrue(store.state.aiBetaAccess.flags.aiAssistEnabled)
+        XCTAssertEqual(store.state.aiBetaAccess.flags.reason, "local_debug")
+        XCTAssertEqual(store.aiBetaSignInStatusText, "Enabled")
+        XCTAssertTrue(store.state.aiParsingSettings.isEnabled)
+        XCTAssertNil(store.lastError)
+        let requests = await featureClient.observedRequests()
+        XCTAssertTrue(requests.isEmpty)
+    }
+
+    func testAIBetaSignInMissingTokenRecordsVisibleFailure() async throws {
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+        store.beginAIBetaSignInRequest()
+        store.completeAIBetaSignInMissingToken(appleUserID: "apple-user", emailWasReturned: true)
+
+        XCTAssertEqual(store.state.aiBetaAccess.signInState.status, .failed)
+        XCTAssertEqual(store.state.aiBetaAccess.signInState.appleUserID, "apple-user")
+        XCTAssertTrue(store.state.aiBetaAccess.signInState.emailWasReturned)
+        XCTAssertFalse(store.state.aiBetaAccess.signInState.identityTokenWasReturned)
+        XCTAssertEqual(store.aiBetaSignInStatusText, "Failed")
+        XCTAssertEqual(store.lastError, "Apple sign-in did not return an identity token.")
+    }
+
+    func testAIBetaSignInFailureRecordsDomainCodeAndMessage() async throws {
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+        let error = NSError(
+            domain: "com.apple.AuthenticationServices.AuthorizationError",
+            code: 1000,
+            userInfo: [NSLocalizedDescriptionKey: "Authorization failed"]
+        )
+
+        store.beginAIBetaSignInRequest()
+        store.recordAIBetaSignInFailure(error)
+
+        XCTAssertEqual(store.state.aiBetaAccess.signInState.status, .failed)
+        XCTAssertEqual(store.state.aiBetaAccess.signInState.errorDomain, error.domain)
+        XCTAssertEqual(store.state.aiBetaAccess.signInState.errorCode, error.code)
+        XCTAssertTrue(store.aiBetaSignInDebugDetails.contains("Error: com.apple.AuthenticationServices.AuthorizationError 1000"))
+        XCTAssertEqual(store.lastError, "Apple sign-in failed: Authorization failed")
+    }
+
+    func testAIBetaSignInCancelledDoesNotRecordLastError() async throws {
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+        let error = NSError(
+            domain: "com.apple.AuthenticationServices.AuthorizationError",
+            code: 1001,
+            userInfo: [NSLocalizedDescriptionKey: "Canceled"]
+        )
+
+        store.recordAIBetaSignInFailure(error)
+
+        XCTAssertEqual(store.state.aiBetaAccess.signInState.status, .cancelled)
+        XCTAssertNil(store.lastError)
+        XCTAssertEqual(store.aiBetaSignInStatusText, "Cancelled")
+    }
+
+    func testAIBetaSignedInButNotWhitelistedStatusIsVisible() async throws {
+        let featureClient = FakeAIBetaFeatureFlagClient(flags: AIBetaFeatureFlags(reason: "not_whitelisted"))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiFeatureFlagClient: featureClient
+        )
+        store.load()
+
+        await store.completeAIBetaSignIn(appleUserID: "apple-user", identityToken: "identity-token")
+
+        XCTAssertFalse(store.hasAIBetaAccess)
+        XCTAssertEqual(store.aiBetaSignInStatusText, "Signed in but not whitelisted")
+        XCTAssertTrue(store.aiBetaSignInDebugDetails.contains("Feature flags: not_whitelisted"))
     }
 
     func testAIBetaFeatureFlagFailureDisablesAIByDefault() async throws {
@@ -1356,6 +1724,87 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertEqual(store.lastError, "Connect Gmail before scanning.")
     }
 
+    func testGmailClientRefreshesExpiredAccessTokenBeforeFetchingMessages() async throws {
+        let tokenStore = MemoryTokenStore()
+        let tokenKey = "gmail-test-token"
+        try tokenStore.saveToken(
+            SecureToken(
+                accessToken: "access-expired",
+                refreshToken: "refresh-stable",
+                expiresAt: Date().addingTimeInterval(-60)
+            ),
+            for: tokenKey
+        )
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [URLProtocolStub.self]
+        let session = URLSession(configuration: configuration)
+        let body = "Receipt\nTotal PHP 850.00"
+        let encodedBody = Data(body.utf8)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        var authorizedGmailRequests = 0
+        URLProtocolStub.handler = { request in
+            if request.url?.absoluteString == "https://oauth2.googleapis.com/token" {
+                let body = String(data: URLProtocolStub.bodyData(from: request), encoding: .utf8) ?? ""
+                XCTAssertTrue(body.contains("grant_type=refresh_token"))
+                XCTAssertTrue(body.contains("refresh_token=refresh-stable"))
+                return (
+                    HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                    Data(#"{"access_token":"access-refreshed","expires_in":3600}"#.utf8)
+                )
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access-refreshed")
+            authorizedGmailRequests += 1
+            if request.url?.path == "/gmail/v1/users/me/messages" {
+                return (
+                    HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                    Data(#"{"messages":[{"id":"message-1"}]}"#.utf8)
+                )
+            }
+            return (
+                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                Data("""
+                {
+                  "id": "message-1",
+                  "threadId": "thread-1",
+                  "internalDate": "1779062400000",
+                  "snippet": "Receipt total PHP 850.00",
+                  "payload": {
+                    "mimeType": "text/plain",
+                    "headers": [
+                      { "name": "From", "value": "Shop <billing@example.com>" },
+                      { "name": "Subject", "value": "Receipt" }
+                    ],
+                    "body": { "data": "\(encodedBody)" }
+                  }
+                }
+                """.utf8)
+            )
+        }
+        defer { URLProtocolStub.handler = nil }
+        let client = GmailAPIClient(
+            tokenStore: tokenStore,
+            session: session,
+            tokenKey: tokenKey,
+            clientID: "test-client-id"
+        )
+
+        let envelopes = try await client.fetchMessages(boundary: EmailSyncBoundary(
+            startDate: Date().addingTimeInterval(-86400),
+            endDate: Date(),
+            maxMessages: 10
+        ))
+
+        XCTAssertEqual(envelopes.count, 1)
+        XCTAssertEqual(authorizedGmailRequests, 2)
+        let savedToken = try XCTUnwrap(tokenStore.loadToken(for: tokenKey))
+        XCTAssertEqual(savedToken.accessToken, "access-refreshed")
+        XCTAssertEqual(savedToken.refreshToken, "refresh-stable")
+        XCTAssertFalse(savedToken.needsRefresh)
+    }
+
     func testGmailDiscoveryIncludesOrderPurchaseAndDeliveryLanguage() throws {
         let source = try EmailMessageSourceReference(
             provider: .gmail,
@@ -1555,6 +2004,149 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertEqual(store.safeToSpend.safeToSpend.amount, Decimal(1050))
     }
 
+    func testVariableIncomeActualAmountUpdatesSafeToSpendWithoutChangingEstimate() throws {
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false
+        )
+        store.load()
+        store.completeOnboarding(cadence: .monthly, currencyCode: "PHP", remindersEnabled: false, acceptedPrivacy: true)
+        store.addIncome(
+            name: "Commission",
+            amountText: "1000",
+            amountType: .variableEstimate,
+            date: date("2026-05-15T00:00:00Z"),
+            repeatsMonthly: false,
+            currencyCode: "PHP"
+        )
+
+        let income = try XCTUnwrap(store.state.income.first)
+        store.setIncomeActualAmount(
+            incomeID: income.id,
+            occurrenceDate: income.receivedDate,
+            amountText: "1350",
+            currencyCode: "PHP"
+        )
+
+        XCTAssertEqual(store.state.income.first?.amountType, .variableEstimate)
+        XCTAssertEqual(store.state.income.first?.amount.amount, Decimal(1000))
+        XCTAssertEqual(store.state.incomeAmountOverrides.first?.actualAmount.amount, Decimal(1350))
+        XCTAssertEqual(store.safeToSpend.periodIncome.amount, Decimal(1350))
+    }
+
+    func testDeletingIncomeRemovesAndQueuesActualAmountOverrideTombstone() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+        store.setCloudSyncEnabled(true)
+        store.addIncome(
+            name: "Commission",
+            amountText: "1000",
+            amountType: .variableEstimate,
+            date: date("2026-05-15T00:00:00Z"),
+            repeatsMonthly: false,
+            currencyCode: "PHP"
+        )
+        let income = try XCTUnwrap(store.state.income.first)
+        store.setIncomeActualAmount(
+            incomeID: income.id,
+            occurrenceDate: income.receivedDate,
+            amountText: "1350",
+            currencyCode: "PHP"
+        )
+
+        store.deleteIncome(at: IndexSet(integer: 0))
+
+        XCTAssertTrue(store.state.incomeAmountOverrides.isEmpty)
+        XCTAssertTrue(store.state.pendingProfileSyncRecords.contains {
+            $0.recordKind == .income && $0.isDeleted
+        })
+        XCTAssertTrue(store.state.pendingProfileSyncRecords.contains {
+            $0.recordKind == .incomeAmountOverride && $0.isDeleted
+        })
+    }
+
+    func testReminderReconcileUsesUnpaidOccurrencesAndUpdatesAfterPaidToggle() throws {
+        let scheduler = CapturingReminderScheduler()
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: scheduler,
+            requestsSystemNotifications: false
+        )
+        store.load()
+        store.completeOnboarding(cadence: .monthly, currencyCode: "PHP", remindersEnabled: true, acceptedPrivacy: true)
+        store.addBill(
+            name: "Rent",
+            amountText: "1500",
+            amountType: .fixed,
+            spendingTreatment: .countsAsBill,
+            dueDate: date("2026-05-05T00:00:00Z"),
+            isPaid: false,
+            repeatsMonthly: false,
+            categoryID: store.billCategories.first?.id,
+            reminderEnabled: true,
+            currencyCode: "PHP"
+        )
+        let bill = try XCTUnwrap(store.state.bills.first)
+
+        XCTAssertTrue(scheduler.reconciledEnabled)
+        XCTAssertEqual(scheduler.reconciledBillOccurrences.filter { $0.paymentState == .unpaid }.count, 1)
+
+        store.togglePaidState(for: bill.id, occurrenceDate: bill.dueDate)
+
+        XCTAssertEqual(scheduler.reconciledBillOccurrences.filter { $0.paymentState == .unpaid }.count, 0)
+        XCTAssertTrue(scheduler.reconcileCallCount >= 2)
+    }
+
+    func testReminderPlannerCreatesDayBeforeAndDueDayNineAMNotificationsForUnpaidBills() throws {
+        let billID = UUID(uuidString: "00000000-0000-0000-0000-000000000711")!
+        let bill = try Bill(
+            id: billID,
+            name: "Rent",
+            amount: Money(amount: 1500),
+            dueDate: date("2026-05-05T00:00:00Z"),
+            paymentState: .unpaid
+        )
+        let paidBill = try Bill(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000712")!,
+            name: "Internet",
+            amount: Money(amount: 100),
+            dueDate: date("2026-05-06T00:00:00Z"),
+            paymentState: .paid(on: date("2026-05-01T00:00:00Z"))
+        )
+        let period = try BudgetPeriod(
+            name: "May 2026",
+            startDate: date("2026-05-01T00:00:00Z"),
+            endDate: date("2026-06-01T00:00:00Z")
+        )
+        let occurrences = RecurrenceOccurrenceGenerator.billOccurrences(from: [bill, paidBill], in: period)
+        let reminders = UserNotificationBillReminderScheduler.plannedReminders(
+            billOccurrences: occurrences,
+            preferences: [
+                try ReminderPreference(billID: bill.id),
+                try ReminderPreference(billID: paidBill.id)
+            ],
+            calendar: Calendar(identifier: .gregorian)
+        )
+
+        XCTAssertEqual(reminders.map(\.phase), [.dayBefore, .dueDay])
+        XCTAssertEqual(reminders.map(\.hour), [9, 9])
+        XCTAssertEqual(reminders.map(\.minute), [0, 0])
+        XCTAssertEqual(reminders.map { isoDate($0.triggerDate) }, ["2026-05-04", "2026-05-05"])
+        XCTAssertTrue(reminders.allSatisfy { $0.billID == billID })
+    }
+
     private func temporaryURL() -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -1692,13 +2284,39 @@ final class BudgetPalStoreTests: XCTestCase {
             updatedAt: date
         )
     }
+
+    private func profileRecord<Payload: Encodable>(
+        kind: SyncableRecordKind,
+        id: String,
+        payload: Payload
+    ) throws -> ProfileSyncRecord {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return try ProfileSyncRecord(
+            id: "\(kind.rawValue):\(id)",
+            recordKind: kind,
+            trustedRecordID: id,
+            updatedAt: date("2026-05-15T00:00:00Z"),
+            deviceID: "remote-device",
+            payloadData: encoder.encode(payload)
+        )
+    }
 }
 
 private final class CapturingReminderScheduler: BillReminderScheduling {
     var reconcileCallCount = 0
+    var reconciledBillOccurrences: [BillOccurrence] = []
+    var reconciledEnabled = false
 
-    func reconcile(bills: [Bill], preferences: [ReminderPreference], enabled: Bool) {
+    func reconcile(
+        bills: [Bill],
+        billOccurrences: [BillOccurrence],
+        preferences: [ReminderPreference],
+        enabled: Bool
+    ) {
         reconcileCallCount += 1
+        reconciledBillOccurrences = billOccurrences
+        reconciledEnabled = enabled
     }
 }
 
@@ -1715,6 +2333,91 @@ private final class MemoryCredentialStore: LocalCredentialStore, @unchecked Send
 
     func deletePassword() throws {
         password = nil
+    }
+}
+
+private final class MemoryProfileSessionStore: ProfileSessionStore, @unchecked Sendable {
+    var savedSession: ProfileAuthSession?
+
+    func saveSession(_ session: ProfileAuthSession) throws {
+        savedSession = session
+    }
+
+    func loadSession() throws -> ProfileAuthSession? {
+        savedSession
+    }
+
+    func deleteSession() throws {
+        savedSession = nil
+    }
+}
+
+@MainActor
+private final class FakeProfileSyncService: ProfileSyncService {
+    var remoteRecords: [ProfileSyncRecord] = []
+    var pushedRecords: [ProfileSyncRecord] = []
+    var pullCallCount = 0
+    var signOutCallCount = 0
+    var deleteAccountCallCount = 0
+    var signUpError: Error?
+    var pushError: Error?
+
+    func signUp(email: String, password: String) async throws -> ProfileAuthSession {
+        if let signUpError {
+            throw signUpError
+        }
+        return session(email: email)
+    }
+
+    func signIn(email: String, password: String) async throws -> ProfileAuthSession {
+        session(email: email)
+    }
+
+    func refreshSession(_ session: ProfileAuthSession) async throws -> ProfileAuthSession {
+        ProfileAuthSession(
+            profileID: session.profileID,
+            email: session.email,
+            accessToken: "access-refreshed",
+            refreshToken: session.refreshToken,
+            expiresAt: Date().addingTimeInterval(3600)
+        )
+    }
+
+    func signOut(_ session: ProfileAuthSession?) async throws {
+        signOutCallCount += 1
+    }
+
+    func deleteAccount(session: ProfileAuthSession) async throws {
+        deleteAccountCallCount += 1
+        remoteRecords.removeAll()
+    }
+
+    func pullChanges(session: ProfileAuthSession, since cursor: Date?) async throws -> ProfileSyncChanges {
+        pullCallCount += 1
+        return ProfileSyncChanges(records: remoteRecords, serverCursor: remoteRecords.map(\.updatedAt).max())
+    }
+
+    func push(records: [ProfileSyncRecord], session: ProfileAuthSession) async throws -> ProfileSyncChanges {
+        if let pushError {
+            throw pushError
+        }
+        pushedRecords.append(contentsOf: records)
+        remoteRecords.append(contentsOf: records)
+        return ProfileSyncChanges(records: records, serverCursor: records.map(\.updatedAt).max())
+    }
+
+    func exportUserData(session: ProfileAuthSession) async throws -> UserDataExportManifest {
+        try UserDataExportManifest(id: "export", requestedAt: Date())
+    }
+
+    private func session(email: String) -> ProfileAuthSession {
+        ProfileAuthSession(
+            profileID: "profile-1",
+            email: email,
+            accessToken: "access",
+            refreshToken: "refresh",
+            expiresAt: Date().addingTimeInterval(3600)
+        )
     }
 }
 
@@ -1736,6 +2439,74 @@ private final class FakeGmailClient: GmailClient {
         observedBoundaries.append(boundary)
         return envelopes
     }
+}
+
+private final class MemoryTokenStore: TokenStore, @unchecked Sendable {
+    private var tokens: [String: SecureToken] = [:]
+
+    func saveToken(_ token: SecureToken, for key: String) throws {
+        tokens[key] = token
+    }
+
+    func loadToken(for key: String) throws -> SecureToken? {
+        tokens[key]
+    }
+
+    func deleteToken(for key: String) throws {
+        tokens.removeValue(forKey: key)
+    }
+}
+
+private final class URLProtocolStub: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    static func bodyData(from request: URLRequest) -> Data {
+        if let httpBody = request.httpBody {
+            return httpBody
+        }
+        guard let stream = request.httpBodyStream else {
+            return Data()
+        }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let bufferSize = 1024
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+            let count = stream.read(buffer, maxLength: bufferSize)
+            if count <= 0 {
+                break
+            }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let handler = Self.handler else {
+            client?.urlProtocol(self, didFailWithError: BudgetPalServiceError.invalidHTTPResponse)
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
 }
 
 @MainActor

@@ -27,6 +27,18 @@ test("feature flags disable AI without valid identity", async () => {
   assert.equal(JSON.parse(invalid.body).reason, "invalid_identity");
 });
 
+test("feature flags expose bounded identity failure reasons", async () => {
+  setAppleIdentityVerifier(async () => {
+    throw new Error("invalid_audience");
+  });
+
+  const res = createResponse();
+  await featureFlags(createRequest("POST", "/feature-flags", { identityToken: "wrong-audience" }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body).reason, "invalid_audience");
+});
+
 test("feature flags enable AI for apple user ID whitelist", async () => {
   await addWhitelist({ appleUserID: "apple-user", features: ["aiParsing", "aiAssist"] });
 

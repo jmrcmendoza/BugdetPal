@@ -139,4 +139,24 @@ final class FinanceModelsTests: XCTestCase {
         XCTAssertEqual(bill.amountType, .fixed)
         XCTAssertEqual(bill.spendingTreatment, .countsAsBill)
     }
+
+    func testDecodesLegacyIncomeWithoutAmountTypeAsFixed() throws {
+        let json = """
+        {
+          "id": "00000000-0000-0000-0000-00000000a001",
+          "name": "Legacy Salary",
+          "amount": {
+            "amount": 5000,
+            "currencyCode": "PHP"
+          },
+          "receivedDate": "2026-05-01T00:00:00Z"
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        let income = try decoder.decode(Income.self, from: Data(json.utf8))
+
+        XCTAssertEqual(income.amountType, .fixed)
+    }
 }

@@ -18,6 +18,8 @@ enum BudgetPalConfiguration {
     static let productionSharedPatternsBaseURL = URL(string: "https://budgetpal.vercel.app/api")!
     static let debugFeatureFlagsEndpointURL = URL(string: "http://127.0.0.1:8787/feature-flags")!
     static let productionFeatureFlagsEndpointURL = URL(string: "https://budgetpal.vercel.app/api/feature-flags")!
+    static let defaultSupabaseURL = URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co")!
+    static let defaultSupabaseAnonKey = "sb_publishable_EdSvJBhFbGEtFCI6GFg2yQ_DuVU71hS"
 
     static var gmailOAuthConfiguration: GmailOAuthConfiguration {
         GmailOAuthConfiguration(
@@ -48,6 +50,14 @@ enum BudgetPalConfiguration {
 
     static var featureFlagsEndpointURL: URL {
         featureFlagsEndpointURL(for: currentBuildEnvironment)
+    }
+
+    static var supabaseURL: URL {
+        bundledSupabaseURL ?? defaultSupabaseURL
+    }
+
+    static var supabaseAnonKey: String {
+        bundledSupabaseAnonKey ?? defaultSupabaseAnonKey
     }
 
     static func aiParsingEndpointURL(for environment: BuildEnvironment) -> URL {
@@ -93,5 +103,24 @@ enum BudgetPalConfiguration {
             return nil
         }
         return URL(string: value)
+    }
+
+    private static var bundledSupabaseURL: URL? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "BudgetPalSupabaseURL") as? String,
+              !value.isEmpty,
+              !value.contains("$(") else {
+            return nil
+        }
+        return URL(string: value)
+    }
+
+    private static var bundledSupabaseAnonKey: String? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "BudgetPalSupabaseAnonKey") as? String,
+              !value.isEmpty,
+              !value.contains("$("),
+              !value.contains("replace-with") else {
+            return nil
+        }
+        return value
     }
 }

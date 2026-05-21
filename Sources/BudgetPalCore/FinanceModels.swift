@@ -110,6 +110,11 @@ public enum BillAmountType: String, Codable, Equatable, Sendable {
     case variableEstimate
 }
 
+public enum IncomeAmountType: String, Codable, Equatable, Sendable {
+    case fixed
+    case variableEstimate
+}
+
 public enum BillSpendingTreatment: String, Codable, Equatable, Sendable {
     case countsAsBill
     case expensesTrackedSeparately
@@ -143,6 +148,7 @@ public struct Income: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var amount: Money
+    public var amountType: IncomeAmountType
     public var receivedDate: Date
     public var recurrence: RecurrenceRule?
     public var categoryID: BudgetCategory.ID?
@@ -151,6 +157,7 @@ public struct Income: Codable, Equatable, Identifiable, Sendable {
         id: UUID = UUID(),
         name: String,
         amount: Money,
+        amountType: IncomeAmountType = .fixed,
         receivedDate: Date,
         recurrence: RecurrenceRule? = nil,
         categoryID: BudgetCategory.ID? = nil
@@ -165,9 +172,31 @@ public struct Income: Codable, Equatable, Identifiable, Sendable {
         self.id = id
         self.name = name
         self.amount = amount
+        self.amountType = amountType
         self.receivedDate = receivedDate
         self.recurrence = recurrence
         self.categoryID = categoryID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case amount
+        case amountType
+        case receivedDate
+        case recurrence
+        case categoryID
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.amount = try container.decode(Money.self, forKey: .amount)
+        self.amountType = try container.decodeIfPresent(IncomeAmountType.self, forKey: .amountType) ?? .fixed
+        self.receivedDate = try container.decode(Date.self, forKey: .receivedDate)
+        self.recurrence = try container.decodeIfPresent(RecurrenceRule.self, forKey: .recurrence)
+        self.categoryID = try container.decodeIfPresent(BudgetCategory.ID.self, forKey: .categoryID)
     }
 }
 

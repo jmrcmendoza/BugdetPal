@@ -35,6 +35,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>BudgetPalAIParsingEndpointURL</key>
 	<string>$(BUDGETPAL_AI_PARSING_ENDPOINT_URL)</string>
+	<key>BudgetPalSupabaseURL</key>
+	<string>$(BUDGETPAL_SUPABASE_URL)</string>
+	<key>BudgetPalSupabaseAnonKey</key>
+	<string>$(BUDGETPAL_SUPABASE_ANON_KEY)</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.finance</string>
 	<key>UIApplicationSceneManifest</key>

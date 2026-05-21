@@ -6,6 +6,99 @@ public protocol TokenStore {
     func deleteToken(for key: String) throws
 }
 
+public struct ProfileAuthSession: Codable, Equatable, Sendable {
+    public var profileID: String
+    public var email: String
+    public var accessToken: String
+    public var refreshToken: String
+    public var expiresAt: Date?
+    public var signedInAt: Date
+
+    public init(
+        profileID: String,
+        email: String,
+        accessToken: String,
+        refreshToken: String,
+        expiresAt: Date? = nil,
+        signedInAt: Date = Date()
+    ) {
+        self.profileID = profileID
+        self.email = email
+        self.accessToken = accessToken
+        self.refreshToken = refreshToken
+        self.expiresAt = expiresAt
+        self.signedInAt = signedInAt
+    }
+
+    public var isExpired: Bool {
+        guard let expiresAt else { return false }
+        return expiresAt <= Date()
+    }
+}
+
+public struct ProfileSyncRecord: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var recordKind: SyncableRecordKind
+    public var trustedRecordID: String
+    public var updatedAt: Date
+    public var deletedAt: Date?
+    public var deviceID: String
+    public var schemaVersion: Int
+    public var payloadData: Data?
+
+    public init(
+        id: String,
+        recordKind: SyncableRecordKind,
+        trustedRecordID: String,
+        updatedAt: Date,
+        deletedAt: Date? = nil,
+        deviceID: String,
+        schemaVersion: Int = 1,
+        payloadData: Data?
+    ) throws {
+        guard !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CloudSyncValidationError.emptyRecordIdentifier
+        }
+        guard !deviceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CloudSyncValidationError.emptyDeviceIdentifier
+        }
+        self.id = id
+        self.recordKind = recordKind
+        self.trustedRecordID = trustedRecordID
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+        self.deviceID = deviceID
+        self.schemaVersion = schemaVersion
+        self.payloadData = payloadData
+    }
+
+    public var isDeleted: Bool {
+        deletedAt != nil
+    }
+}
+
+public struct ProfileSyncChanges: Codable, Equatable, Sendable {
+    public var records: [ProfileSyncRecord]
+    public var serverCursor: Date?
+
+    public init(records: [ProfileSyncRecord], serverCursor: Date? = nil) {
+        self.records = records
+        self.serverCursor = serverCursor
+    }
+}
+
+@MainActor
+public protocol ProfileSyncService {
+    func signUp(email: String, password: String) async throws -> ProfileAuthSession
+    func signIn(email: String, password: String) async throws -> ProfileAuthSession
+    func refreshSession(_ session: ProfileAuthSession) async throws -> ProfileAuthSession
+    func signOut(_ session: ProfileAuthSession?) async throws
+    func deleteAccount(session: ProfileAuthSession) async throws
+    func pullChanges(session: ProfileAuthSession, since cursor: Date?) async throws -> ProfileSyncChanges
+    func push(records: [ProfileSyncRecord], session: ProfileAuthSession) async throws -> ProfileSyncChanges
+    func exportUserData(session: ProfileAuthSession) async throws -> UserDataExportManifest
+}
+
 public struct SecureToken: Codable, Equatable, Sendable {
     public var accessToken: String
     public var refreshToken: String?
@@ -15,6 +108,11 @@ public struct SecureToken: Codable, Equatable, Sendable {
         self.accessToken = accessToken
         self.refreshToken = refreshToken
         self.expiresAt = expiresAt
+    }
+
+    public var needsRefresh: Bool {
+        guard let expiresAt else { return false }
+        return expiresAt <= Date().addingTimeInterval(60)
     }
 }
 
@@ -122,19 +220,79 @@ public struct AIBetaFeatureFlags: Codable, Equatable, Sendable {
     }
 }
 
+public enum AIBetaSignInStatus: String, Codable, Equatable, Sendable {
+    case idle
+    case requesting
+    case succeeded
+    case failed
+    case cancelled
+}
+
+public struct AIBetaSignInState: Codable, Equatable, Sendable {
+    public var status: AIBetaSignInStatus
+    public var lastAttemptAt: Date?
+    public var lastCompletedAt: Date?
+    public var appleUserID: String?
+    public var emailWasReturned: Bool
+    public var identityTokenWasReturned: Bool
+    public var errorDomain: String?
+    public var errorCode: Int?
+    public var message: String?
+
+    public init(
+        status: AIBetaSignInStatus = .idle,
+        lastAttemptAt: Date? = nil,
+        lastCompletedAt: Date? = nil,
+        appleUserID: String? = nil,
+        emailWasReturned: Bool = false,
+        identityTokenWasReturned: Bool = false,
+        errorDomain: String? = nil,
+        errorCode: Int? = nil,
+        message: String? = nil
+    ) {
+        self.status = status
+        self.lastAttemptAt = lastAttemptAt
+        self.lastCompletedAt = lastCompletedAt
+        self.appleUserID = appleUserID
+        self.emailWasReturned = emailWasReturned
+        self.identityTokenWasReturned = identityTokenWasReturned
+        self.errorDomain = errorDomain
+        self.errorCode = errorCode
+        self.message = message
+    }
+}
+
 public struct AIBetaAccessState: Codable, Equatable, Sendable {
     public var identity: AIBetaIdentity?
     public var flags: AIBetaFeatureFlags
     public var lastCheckedAt: Date?
+    public var signInState: AIBetaSignInState
 
     public init(
         identity: AIBetaIdentity? = nil,
         flags: AIBetaFeatureFlags = AIBetaFeatureFlags(),
-        lastCheckedAt: Date? = nil
+        lastCheckedAt: Date? = nil,
+        signInState: AIBetaSignInState = AIBetaSignInState()
     ) {
         self.identity = identity
         self.flags = flags
         self.lastCheckedAt = lastCheckedAt
+        self.signInState = signInState
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case identity
+        case flags
+        case lastCheckedAt
+        case signInState
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.identity = try container.decodeIfPresent(AIBetaIdentity.self, forKey: .identity)
+        self.flags = try container.decodeIfPresent(AIBetaFeatureFlags.self, forKey: .flags) ?? AIBetaFeatureFlags()
+        self.lastCheckedAt = try container.decodeIfPresent(Date.self, forKey: .lastCheckedAt)
+        self.signInState = try container.decodeIfPresent(AIBetaSignInState.self, forKey: .signInState) ?? AIBetaSignInState()
     }
 }
 

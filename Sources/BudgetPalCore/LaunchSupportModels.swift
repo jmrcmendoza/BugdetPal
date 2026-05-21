@@ -62,6 +62,7 @@ public struct SupportRequestEnvelope: Codable, Equatable, Sendable {
 
 public enum SupportDeletionGuidance: String, Codable, Equatable, Sendable {
     case localData = "Delete local records from BudgetPal before uninstalling."
+    case profileAccount = "Delete your BudgetPal profile to remove synced profile records and the account identity."
     case gmailDisconnect = "Disconnect Gmail to stop future scans and remove stored token state."
     case confirmedRecords = "Confirmed records created from reviewed proposals remain until you delete them."
 }

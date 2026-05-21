@@ -133,6 +133,72 @@ public struct LocalAccountState: Codable, Equatable, Sendable {
     }
 }
 
+public enum AccountProfileSessionState: String, Codable, Equatable, Sendable {
+    case signedOut
+    case signedIn
+    case offlineAvailable
+    case expired
+}
+
+public enum AccountProfileSyncStatus: String, Codable, Equatable, Sendable {
+    case notConfigured
+    case idle
+    case signingIn
+    case syncing
+    case offlineQueued
+    case failed
+}
+
+public struct AccountProfileState: Codable, Equatable, Sendable {
+    public var profileID: String?
+    public var email: String?
+    public var sessionState: AccountProfileSessionState
+    public var signedInAt: Date?
+    public var lastSyncAt: Date?
+    public var syncStatus: AccountProfileSyncStatus
+    public var deviceID: String
+    public var syncCursor: Date?
+
+    public init(
+        profileID: String? = nil,
+        email: String? = nil,
+        sessionState: AccountProfileSessionState = .signedOut,
+        signedInAt: Date? = nil,
+        lastSyncAt: Date? = nil,
+        syncStatus: AccountProfileSyncStatus = .notConfigured,
+        deviceID: String = UUID().uuidString,
+        syncCursor: Date? = nil
+    ) {
+        self.profileID = Self.cleanOptional(profileID)
+        self.email = Self.cleanOptional(email)
+        self.sessionState = sessionState
+        self.signedInAt = signedInAt
+        self.lastSyncAt = lastSyncAt
+        self.syncStatus = syncStatus
+        self.deviceID = deviceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? UUID().uuidString
+            : deviceID
+        self.syncCursor = syncCursor
+    }
+
+    public var isConfigured: Bool {
+        profileID != nil && email != nil
+    }
+
+    public var canUseCachedSession: Bool {
+        sessionState == .signedIn || sessionState == .offlineAvailable
+    }
+
+    public func signedOutKeepingDevice() -> AccountProfileState {
+        AccountProfileState(deviceID: deviceID)
+    }
+
+    private static func cleanOptional(_ value: String?) -> String? {
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
 public struct BillPaymentOverride: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var billID: UUID
@@ -164,6 +230,40 @@ public struct BillPaymentOverride: Codable, Equatable, Identifiable, Sendable {
         let month = components.month ?? 0
         let day = components.day ?? 0
         return "\(billID.uuidString):\(String(format: "%04d-%02d-%02d", year, month, day))"
+    }
+}
+
+public struct IncomeAmountOverride: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var incomeID: UUID
+    public var occurrenceDate: Date
+    public var actualAmount: Money
+    public var updatedAt: Date
+
+    public init(
+        incomeID: UUID,
+        occurrenceDate: Date,
+        actualAmount: Money,
+        updatedAt: Date = Date(),
+        calendar: Calendar = Calendar(identifier: .gregorian)
+    ) {
+        self.incomeID = incomeID
+        self.occurrenceDate = occurrenceDate
+        self.actualAmount = actualAmount
+        self.updatedAt = updatedAt
+        self.id = Self.key(incomeID: incomeID, occurrenceDate: occurrenceDate, calendar: calendar)
+    }
+
+    public static func key(
+        incomeID: UUID,
+        occurrenceDate: Date,
+        calendar: Calendar = Calendar(identifier: .gregorian)
+    ) -> String {
+        let components = calendar.dateComponents([.year, .month, .day], from: occurrenceDate)
+        let year = components.year ?? 0
+        let month = components.month ?? 0
+        let day = components.day ?? 0
+        return "\(incomeID.uuidString):\(String(format: "%04d-%02d-%02d", year, month, day))"
     }
 }
 

@@ -34,6 +34,7 @@ final class LaunchSupportModelsTests: XCTestCase {
     }
 
     func testDefinesDeletionAndDisconnectGuidance() {
+        XCTAssertEqual(SupportDeletionGuidance.profileAccount.rawValue, "Delete your BudgetPal profile to remove synced profile records and the account identity.")
         XCTAssertEqual(SupportDeletionGuidance.gmailDisconnect.rawValue, "Disconnect Gmail to stop future scans and remove stored token state.")
         XCTAssertEqual(SupportDeletionGuidance.confirmedRecords.rawValue, "Confirmed records created from reviewed proposals remain until you delete them.")
     }

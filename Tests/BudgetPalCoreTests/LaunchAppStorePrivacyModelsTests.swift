@@ -21,10 +21,23 @@ final class LaunchAppStorePrivacyModelsTests: XCTestCase {
         ))
 
         XCTAssertEqual(disclosures.disclosure(.userContentEmails)?.isCollected, true)
-        XCTAssertEqual(disclosures.disclosure(.contactInfo)?.uses, [.customerSupport])
+        XCTAssertEqual(disclosures.disclosure(.contactInfo)?.uses, [.appFunctionality, .customerSupport])
         XCTAssertEqual(disclosures.disclosure(.usageData)?.uses, [.analytics])
         XCTAssertEqual(disclosures.disclosure(.diagnostics)?.uses, [.diagnostics])
         XCTAssertTrue(disclosures.allSatisfy { !$0.isUsedForTracking })
+    }
+
+    func testAccountProfilesLinkFinancialAndContactInfoWithoutCollectingEmailContent() {
+        let disclosures = AppStorePrivacyDisclosureBuilder.disclosures(for: LaunchFeatureSet(
+            accountProfilesEnabled: true
+        ))
+
+        XCTAssertEqual(disclosures.disclosure(.financialInfo)?.isCollected, true)
+        XCTAssertEqual(disclosures.disclosure(.financialInfo)?.isLinkedToUser, true)
+        XCTAssertEqual(disclosures.disclosure(.contactInfo)?.isCollected, true)
+        XCTAssertEqual(disclosures.disclosure(.contactInfo)?.isLinkedToUser, true)
+        XCTAssertEqual(disclosures.disclosure(.contactInfo)?.uses, [.appFunctionality])
+        XCTAssertEqual(disclosures.disclosure(.userContentEmails)?.isCollected, false)
     }
 }
 

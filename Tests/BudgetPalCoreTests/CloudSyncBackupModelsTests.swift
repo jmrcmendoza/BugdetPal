@@ -2,26 +2,31 @@ import XCTest
 @testable import BudgetPalCore
 
 final class CloudSyncBackupModelsTests: XCTestCase {
-    func testDefaultPolicyUsesICloudForTrustedRecordsOnly() {
+    func testDefaultPolicyUsesProfileBackendForTrustedRecordsOnly() {
         let policy = CloudSyncPolicy()
 
-        XCTAssertEqual(policy.backendDecision, .iCloudPrivateDatabase)
+        XCTAssertEqual(policy.backendDecision, .customProfileBackend)
         XCTAssertTrue(policy.safeToSpendUsesTrustedRecordsOnly)
         XCTAssertTrue(policy.rawGmailContentSyncRequiresNewDecision)
         XCTAssertEqual(
             Set(policy.trustedCloudRecordKinds),
             Set([
                 .income,
+                .incomeAmountOverride,
                 .bill,
                 .expense,
                 .category,
                 .budgetPeriod,
                 .paymentStateChange,
-                .reminderPreference
+                .reminderPreference,
+                .budgetPreferences,
+                .accountProfile,
+                .merchantWatchlist
             ])
         )
         XCTAssertEqual(policy.policy(for: .income).trustLevel, .trusted)
-        XCTAssertEqual(policy.policy(for: .income).cloudInclusion, .syncToICloud)
+        XCTAssertEqual(policy.policy(for: .income).cloudInclusion, .syncToProfileBackend)
+        XCTAssertEqual(policy.policy(for: .merchantWatchlist).cloudInclusion, .syncToProfileBackend)
         XCTAssertEqual(policy.policy(for: .proposedFinancialRecord).cloudInclusion, .localOnly)
         XCTAssertEqual(policy.policy(for: .aiAssistedProposal).cloudInclusion, .localOnly)
         XCTAssertEqual(policy.policy(for: .rawEmailContent).retentionRule, .discardAfterScan)

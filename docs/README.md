@@ -18,7 +18,7 @@ Source of truth rule: this section is the only place that should name the active
 - [05-technical-architecture.md](05-technical-architecture.md): SwiftUI-first iOS architecture, privacy-first hybrid data flow, persistence, backend responsibilities, Gmail OAuth, AI boundary, and platform constraints.
 - [06-ai-working-context.md](06-ai-working-context.md): Operating rules for future AI agents, update discipline, dead-code handling, and before-final-answer checklist.
 - [07-open-questions-and-decisions.md](07-open-questions-and-decisions.md): Decision log, open questions, resolved assumptions, and integration decisions to revisit.
-- [08-phase-6-cloud-sync-and-backup.md](08-phase-6-cloud-sync-and-backup.md): iCloud-first trusted-record sync, backup/restore, conflict handling, deletion/export, encryption, migration, offline behavior, status UI, and privacy documentation.
+- [08-phase-6-cloud-sync-and-backup.md](08-phase-6-cloud-sync-and-backup.md): BudgetPal profile sync for trusted records and watched merchants, backup/restore, conflict handling, deletion/export, encryption, migration, offline behavior, status UI, and privacy documentation.
 - [09-phase-7-advanced-budgeting-intelligence.md](09-phase-7-advanced-budgeting-intelligence.md): Deterministic spending trends, bill increase detection, cash-crunch warnings, budget suggestions, recurring charge insights, Safe to Spend forecasts, unusual spending detection, user settings, explainable details, and privacy-safe notification suggestions.
 
 ## Xcode Simulator Testing
@@ -33,7 +33,7 @@ As of 2026-05-09, phases 1, 2, 3, 4, 6, and 7 are being integrated in the runnab
 - Phase 2 has deterministic parser/review contracts plus persisted Review Inbox UI with edit-before-confirmation, reject, defer, merge, duplicate/missing-field flags, and a local sample scan. Gmail sync is scoped to proposed bills from deterministic/shared patterns only; expenses remain manual-only. Live Gmail OAuth, Gmail API fetching, and production token configuration still require app credentials.
 - Phase 3 has opt-in AI assistance contracts for `/api/ai-assist`, OpenAI model defaults, persisted OpenAI settings, form draft/category suggestions, recurrence suggestions, and deterministic insight explanations. AI no longer parses Gmail or creates trusted records.
 - Phase 4 has privacy-safe launch signal contracts and a support/settings surface. Firebase SDK installation, signing, archive upload, App Store metadata, and launch QA remain release-configuration work.
-- Phase 6 has trusted-record sync policy contracts, backup/delete/export manifests, local UI state, and CloudKit-ready service boundaries. CloudKit entitlements/container setup and a production adapter remain pending.
+- Phase 6 has trusted-record profile sync policy contracts, Supabase-backed service boundaries, account UI state, backup/delete/export manifests, and tests. Production Supabase project configuration and full deletion edge-function support remain pending.
 - Phase 7 has deterministic insights wired into the dashboard, detail screens, persisted settings, and reminder suggestion approval/dismissal. AI narrative summaries remain intentionally deferred.
 
 ## How AI Agents Should Update Checklists

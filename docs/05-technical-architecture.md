@@ -24,7 +24,7 @@ BudgetPal is a native iOS budgeting app with a SwiftUI-first interface, local-fi
 - Domain: income, bill, expense, category, budget period, paid/unpaid state, recurrence, and Safe to Spend calculation.
 - Insights: deterministic spending trends, bill increase detection, cash-crunch warnings, category suggestions, recurring-charge insights, Safe to Spend forecasts, unusual spending detection, user insight settings, explainable detail payloads, and privacy-safe reminder suggestions derived from trusted records.
 - Persistence: local storage for trusted records, app settings, and review/proposal state when needed.
-- Cloud sync and backup: iCloud/CloudKit private database sync for trusted records only, with local-first operation and no custom backend dependency for basic budgeting.
+- Cloud sync and backup: BudgetPal account profile sync through Supabase Auth and Postgres for trusted records and watched merchants only, with local-first operation.
 - Integration: Gmail OAuth, provider sync jobs, email metadata retrieval, parser pipeline, and future Outlook support.
 - AI boundary: optional extraction assistance that returns proposed fields, never trusted financial state.
 - Support services: analytics, crash reporting, support flow, and privacy/deletion flows when introduced.
@@ -70,7 +70,7 @@ Cloud sync and backup:
 
 1. User-created or user-confirmed structured records are written locally first.
 2. Sync metadata marks trusted record changes, device identity, modification time, and tombstones.
-3. iCloud/CloudKit private database sync uploads trusted income, bills, expenses, categories, budget periods, paid/unpaid state changes, and reminder preferences after user consent.
+3. Supabase profile sync uploads trusted income, bills, expenses, categories, budget periods, paid/unpaid state changes, reminder preferences, core budget preferences, and watched merchants after user sign-in.
 4. Other devices restore from trusted records and rebuild derived values such as Safe to Spend locally.
 5. Local-only proposal, parser, AI, Gmail token, raw email, raw AI payload, and diagnostic data remain out of cloud sync unless a later documented decision adds explicit consent, minimization, retention, and tests.
 6. Conflicts preserve local usability, merge trusted fields where deterministic, and surface ambiguous duplicates for review instead of silently replacing financial state.
@@ -108,24 +108,24 @@ The initial runnable app shell uses file-backed JSON persistence in Application 
 
 ## Cloud Sync And Backup
 
-Phase 6 uses an iCloud-first approach for basic budgeting. The recommended backend decision is CloudKit private database sync rather than a custom BudgetPal backend. This keeps BudgetPal local-first, avoids introducing an account system for basic budgeting, and limits cloud storage to the user's private iCloud container.
+Phase 6 uses BudgetPal account profiles backed by Supabase Auth email/password and Supabase Postgres. The backend sync scope is intentionally narrow: trusted financial records and watched merchants sync across devices, while Gmail tokens, raw email, parser candidates, AI payloads, pending proposals, and derived Safe to Spend values remain local-only.
 
 Current Phase 6 core contracts live in `Sources/BudgetPalCore/CloudSyncBackupModels.swift`:
 
 - `CloudSyncPolicy` maps each record kind to trust level, cloud inclusion, retention, conflict policy, export behavior, and deletion behavior.
-- Trusted syncable records are income, bills, expenses, categories, budget periods, paid/unpaid state changes, and reminder preferences.
+- Trusted syncable records are income, bills, expenses, categories, budget periods, paid/unpaid state changes, reminder preferences, core budget preferences, account profile metadata, and watched merchants.
 - Proposed records, review queue state, source references, AI-assisted proposals, parser candidates, raw Gmail content, raw AI payloads, Gmail OAuth tokens, Safe to Spend snapshots, analytics events, crash breadcrumbs, and support diagnostics are not synced as financial truth.
 - `BackupRestorePlan` models migration from local-only data by uploading trusted records only after user consent.
 - `CloudSyncStatusSummary` models offline queued changes and recovery actions for future status UI.
 - `SyncEnvelope` and `LocalFirstConflictResolver` model local-first conflict handling and tombstone-aware latest trusted changes.
-- `UserDataDeletionPlan` and `UserDataExportManifest` define deletion/export boundaries for local data, iCloud private database data, Gmail token state, and privacy-reviewed diagnostics.
+- `UserDataDeletionPlan` and `UserDataExportManifest` define deletion/export boundaries for local data, profile backend data, Gmail token state, and privacy-reviewed diagnostics.
 
 Encryption and secure storage strategy:
 
 - Use iOS Data Protection for local persistence and Keychain for Gmail token material.
-- Use CloudKit private database transport/storage protections for synced trusted records.
+- Use Supabase Auth, row-level security, TLS, and Postgres storage controls for synced trusted records.
 - Do not sync raw Gmail content, raw AI payloads, OAuth tokens, or transient parser inputs.
-- If a later backend or cross-device proposal sync is introduced, require a new decision covering explicit consent, field minimization, retention, deletion, export, and encryption before implementation.
+- If cross-device proposal sync is introduced, require a new decision covering explicit consent, field minimization, retention, deletion, export, and encryption before implementation.
 
 Offline behavior:
 
@@ -147,7 +147,7 @@ Potential later backend responsibilities:
 
 Backend should not become the source of truth for unconfirmed email-derived financial state.
 
-For basic budgeting sync and backup, a custom backend is intentionally deferred. A backend should be introduced only for a documented feature that iCloud private database sync cannot support, and it must not become required for offline budgeting.
+For basic budgeting sync and backup, the custom backend is now limited to account profiles and trusted-record sync. It must not become required for offline budgeting or become the source of truth for unconfirmed email-derived financial state.
 
 ## Gmail OAuth
 

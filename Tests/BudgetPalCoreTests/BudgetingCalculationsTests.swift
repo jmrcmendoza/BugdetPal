@@ -145,6 +145,92 @@ final class BudgetingCalculationsTests: XCTestCase {
         )
     }
 
+    func testVariableIncomeOccurrenceUsesEstimateUntilActualOverrideExists() throws {
+        let period = try may2026Period()
+        let incomeID = UUID(uuidString: "00000000-0000-0000-0000-000000000811")!
+        let income = try Income(
+            id: incomeID,
+            name: "Commission",
+            amount: Money(amount: 1_000),
+            amountType: .variableEstimate,
+            receivedDate: try date("2026-04-15T00:00:00Z"),
+            recurrence: try RecurrenceRule(frequency: .monthly)
+        )
+
+        let occurrences = RecurrenceOccurrenceGenerator.incomeOccurrences(from: [income], in: period)
+
+        XCTAssertEqual(occurrences.map(\.amount), [Money(amount: 1_000)])
+        XCTAssertEqual(occurrences.map(\.isActualAmount), [false])
+    }
+
+    func testVariableIncomeActualOverrideAppliesToOnlyThatMonth() throws {
+        let period = try may2026Period()
+        let incomeID = UUID(uuidString: "00000000-0000-0000-0000-000000000812")!
+        let income = try Income(
+            id: incomeID,
+            name: "Commission",
+            amount: Money(amount: 1_000),
+            amountType: .variableEstimate,
+            receivedDate: try date("2026-04-15T00:00:00Z"),
+            recurrence: try RecurrenceRule(frequency: .monthly)
+        )
+        let override = IncomeAmountOverride(
+            incomeID: incomeID,
+            occurrenceDate: try date("2026-05-15T00:00:00Z"),
+            actualAmount: Money(amount: 1_350)
+        )
+
+        let mayOccurrences = RecurrenceOccurrenceGenerator.incomeOccurrences(
+            from: [income],
+            in: period,
+            amountOverrides: [override]
+        )
+        let juneOccurrences = RecurrenceOccurrenceGenerator.incomeOccurrences(
+            from: [income],
+            in: try BudgetPeriod(
+                name: "June 2026",
+                startDate: try date("2026-06-01T00:00:00Z"),
+                endDate: try date("2026-07-01T00:00:00Z")
+            ),
+            amountOverrides: [override]
+        )
+
+        XCTAssertEqual(mayOccurrences.map(\.amount), [Money(amount: 1_350)])
+        XCTAssertEqual(mayOccurrences.map(\.isActualAmount), [true])
+        XCTAssertEqual(juneOccurrences.map(\.amount), [Money(amount: 1_000)])
+        XCTAssertEqual(income.amount, Money(amount: 1_000))
+    }
+
+    func testSafeToSpendUsesVariableIncomeActualOverride() throws {
+        let period = try may2026Period()
+        let incomeID = UUID(uuidString: "00000000-0000-0000-0000-000000000813")!
+        let income = try Income(
+            id: incomeID,
+            name: "Commission",
+            amount: Money(amount: 1_000),
+            amountType: .variableEstimate,
+            receivedDate: try date("2026-05-15T00:00:00Z")
+        )
+        let override = IncomeAmountOverride(
+            incomeID: incomeID,
+            occurrenceDate: try date("2026-05-15T00:00:00Z"),
+            actualAmount: Money(amount: 1_250)
+        )
+
+        let result = SafeToSpendCalculator.calculate(
+            income: [income],
+            bills: [],
+            expenses: [],
+            period: period,
+            today: try date("2026-05-01T00:00:00Z"),
+            incomeAmountOverrides: [override]
+        )
+
+        XCTAssertEqual(result.periodIncome, Money(amount: 1_250))
+        XCTAssertEqual(result.safeToSpend, Money(amount: 1_250))
+        XCTAssertEqual(income.amount, Money(amount: 1_000))
+    }
+
     func testCreditCardSettlementDoesNotDoubleCountTrackedExpenses() throws {
         let period = try may2026Period()
         let expenseCategory = try XCTUnwrap(try DefaultBudgetCategories.all().first { $0.kind == .expense })

@@ -9,7 +9,6 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* BudgetPalApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* BudgetPalApp.swift */; };
 		A10000000000000000000002 /* BudgetPalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* BudgetPalStore.swift */; };
-		A10000000000000000000016 /* BudgetPalConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* BudgetPalConfiguration.swift */; };
 		A10000000000000000000003 /* BudgetPalCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* BudgetPalCore.framework */; };
 		A10000000000000000000004 /* BudgetPalCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* BudgetPalCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A10000000000000000000005 /* AdvancedBudgetingInsights.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* AdvancedBudgetingInsights.swift */; };
@@ -29,7 +28,9 @@
 		A10000000000000000000013 /* UserPreferencesModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000035 /* UserPreferencesModels.swift */; };
 		A10000000000000000000014 /* IntegrationServiceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036 /* IntegrationServiceModels.swift */; };
 		A10000000000000000000015 /* BudgetPalServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* BudgetPalServices.swift */; };
+		A10000000000000000000016 /* BudgetPalConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* BudgetPalConfiguration.swift */; };
 		A10000000000000000000017 /* ParserPatternModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003A /* ParserPatternModels.swift */; };
+		A20000000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -60,8 +61,6 @@
 		A10000000000000000000020 /* BudgetPal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BudgetPal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000021 /* BudgetPalApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000022 /* BudgetPalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalStore.swift; sourceTree = "<group>"; };
-		A10000000000000000000038 /* BudgetPalConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalConfiguration.swift; sourceTree = "<group>"; };
-		A10000000000000000000039 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000023 /* AdvancedBudgetingInsights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedBudgetingInsights.swift; sourceTree = "<group>"; };
 		A10000000000000000000024 /* BudgetingCalculations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetingCalculations.swift; sourceTree = "<group>"; };
 		A10000000000000000000025 /* CloudSyncBackupModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncBackupModels.swift; sourceTree = "<group>"; };
@@ -79,8 +78,12 @@
 		A10000000000000000000035 /* UserPreferencesModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserPreferencesModels.swift; sourceTree = "<group>"; };
 		A10000000000000000000036 /* IntegrationServiceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntegrationServiceModels.swift; sourceTree = "<group>"; };
 		A10000000000000000000037 /* BudgetPalServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalServices.swift; sourceTree = "<group>"; };
+		A10000000000000000000038 /* BudgetPalConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalConfiguration.swift; sourceTree = "<group>"; };
+		A10000000000000000000039 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1000000000000000000003A /* ParserPatternModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParserPatternModels.swift; sourceTree = "<group>"; };
+		A1000000000000000000003B /* BudgetPal.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BudgetPal.entitlements; sourceTree = "<group>"; };
 		A10000000000000000000041 /* BudgetPalCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = BudgetPalCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -127,6 +130,8 @@
 				A10000000000000000000022 /* BudgetPalStore.swift */,
 				A10000000000000000000037 /* BudgetPalServices.swift */,
 				A10000000000000000000039 /* Info.plist */,
+				A1000000000000000000003B /* BudgetPal.entitlements */,
+				A20000000000000000000002 /* Assets.xcassets */,
 			);
 			path = BudgetPalApp;
 			sourceTree = "<group>";
@@ -173,6 +178,7 @@
 			buildPhases = (
 				A10000000000000000000051 /* Sources */,
 				A10000000000000000000054 /* Frameworks */,
+				A20000000000000000000003 /* Resources */,
 				A10000000000000000000053 /* Embed Frameworks */,
 			);
 			buildRules = (
@@ -237,6 +243,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A20000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A20000000000000000000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A10000000000000000000051 /* Sources */ = {
@@ -401,7 +418,10 @@
 		A10000000000000000000082 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				BUDGETPAL_SUPABASE_ANON_KEY = sb_publishable_EdSvJBhFbGEtFCI6GFg2yQ_DuVU71hS;
+				BUDGETPAL_SUPABASE_URL = "https://ppozfwfkxlhkenhczsvs.supabase.co";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -431,7 +451,10 @@
 		A10000000000000000000083 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				BUDGETPAL_SUPABASE_ANON_KEY = sb_publishable_EdSvJBhFbGEtFCI6GFg2yQ_DuVU71hS;
+				BUDGETPAL_SUPABASE_URL = "https://ppozfwfkxlhkenhczsvs.supabase.co";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;

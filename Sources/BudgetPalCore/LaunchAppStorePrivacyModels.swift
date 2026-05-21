@@ -44,19 +44,22 @@ public struct LaunchFeatureSet: Codable, Equatable, Sendable {
     public var analyticsEnabled: Bool
     public var crashReportingEnabled: Bool
     public var supportEnabled: Bool
+    public var accountProfilesEnabled: Bool
 
     public init(
         manualBudgetingEnabled: Bool = true,
         gmailEnabled: Bool = false,
         analyticsEnabled: Bool = false,
         crashReportingEnabled: Bool = false,
-        supportEnabled: Bool = false
+        supportEnabled: Bool = false,
+        accountProfilesEnabled: Bool = false
     ) {
         self.manualBudgetingEnabled = manualBudgetingEnabled
         self.gmailEnabled = gmailEnabled
         self.analyticsEnabled = analyticsEnabled
         self.crashReportingEnabled = crashReportingEnabled
         self.supportEnabled = supportEnabled
+        self.accountProfilesEnabled = accountProfilesEnabled
     }
 }
 
@@ -66,7 +69,7 @@ public enum AppStorePrivacyDisclosureBuilder {
             AppStorePrivacyDisclosure(
                 category: .financialInfo,
                 isCollected: features.manualBudgetingEnabled,
-                isLinkedToUser: false,
+                isLinkedToUser: features.accountProfilesEnabled,
                 uses: [.appFunctionality]
             ),
             AppStorePrivacyDisclosure(
@@ -77,9 +80,9 @@ public enum AppStorePrivacyDisclosureBuilder {
             ),
             AppStorePrivacyDisclosure(
                 category: .contactInfo,
-                isCollected: features.supportEnabled || features.gmailEnabled,
-                isLinkedToUser: features.supportEnabled || features.gmailEnabled,
-                uses: features.supportEnabled ? [.customerSupport] : []
+                isCollected: features.supportEnabled || features.gmailEnabled || features.accountProfilesEnabled,
+                isLinkedToUser: features.supportEnabled || features.gmailEnabled || features.accountProfilesEnabled,
+                uses: contactInfoUses(for: features)
             ),
             AppStorePrivacyDisclosure(
                 category: .identifiers,
@@ -100,5 +103,16 @@ public enum AppStorePrivacyDisclosureBuilder {
                 uses: features.crashReportingEnabled ? [.diagnostics] : []
             )
         ]
+    }
+
+    private static func contactInfoUses(for features: LaunchFeatureSet) -> [AppStorePrivacyUse] {
+        var uses: [AppStorePrivacyUse] = []
+        if features.accountProfilesEnabled || features.gmailEnabled {
+            uses.append(.appFunctionality)
+        }
+        if features.supportEnabled {
+            uses.append(.customerSupport)
+        }
+        return uses
     }
 }

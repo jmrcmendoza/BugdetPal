@@ -9,17 +9,22 @@ public enum CloudSyncValidationError: Error, Equatable {
 
 public enum CloudSyncBackendDecision: String, Codable, Equatable, Sendable {
     case iCloudPrivateDatabase
+    case customProfileBackend
     case customBackendDeferred
 }
 
 public enum SyncableRecordKind: String, CaseIterable, Codable, Equatable, Sendable {
     case income
+    case incomeAmountOverride
     case bill
     case expense
     case category
     case budgetPeriod
     case paymentStateChange
     case reminderPreference
+    case budgetPreferences
+    case accountProfile
+    case merchantWatchlist
     case proposedFinancialRecord
     case reviewQueueState
     case emailSourceReference
@@ -46,6 +51,7 @@ public enum SyncTrustLevel: String, Codable, Equatable, Sendable {
 
 public enum CloudInclusion: String, Codable, Equatable, Sendable {
     case syncToICloud
+    case syncToProfileBackend
     case localOnly
     case secureLocalOnly
     case deriveOnDevice
@@ -95,7 +101,7 @@ public struct CloudSyncRecordPolicy: Codable, Equatable, Sendable {
     }
 
     public var syncsToCloud: Bool {
-        cloudInclusion == .syncToICloud
+        cloudInclusion == .syncToICloud || cloudInclusion == .syncToProfileBackend
     }
 }
 
@@ -106,7 +112,7 @@ public struct CloudSyncPolicy: Codable, Equatable, Sendable {
     public var safeToSpendUsesTrustedRecordsOnly: Bool
 
     public init(
-        backendDecision: CloudSyncBackendDecision = .iCloudPrivateDatabase,
+        backendDecision: CloudSyncBackendDecision = .customProfileBackend,
         policies: [CloudSyncRecordPolicy] = Self.defaultPolicies,
         rawGmailContentSyncRequiresNewDecision: Bool = true,
         safeToSpendUsesTrustedRecordsOnly: Bool = true
@@ -130,12 +136,16 @@ public struct CloudSyncPolicy: Codable, Equatable, Sendable {
 
     public static let defaultPolicies: [CloudSyncRecordPolicy] = [
         trustedSynced(.income),
+        trustedSynced(.incomeAmountOverride),
         trustedSynced(.bill),
         trustedSynced(.expense),
         trustedSynced(.category),
         trustedSynced(.budgetPeriod),
         trustedSynced(.paymentStateChange),
         trustedSynced(.reminderPreference),
+        trustedSynced(.budgetPreferences),
+        profileSynced(.accountProfile),
+        trustedSynced(.merchantWatchlist),
         proposedLocal(.proposedFinancialRecord),
         proposedLocal(.reviewQueueState),
         proposedLocal(.emailSourceReference),
@@ -155,7 +165,19 @@ public struct CloudSyncPolicy: Codable, Equatable, Sendable {
         CloudSyncRecordPolicy(
             recordKind: kind,
             trustLevel: .trusted,
-            cloudInclusion: .syncToICloud,
+            cloudInclusion: .syncToProfileBackend,
+            retentionRule: .retainUntilUserDeletes,
+            conflictPolicy: .mergeTrustedFields,
+            exportableByUser: true,
+            deletedWithUserData: true
+        )
+    }
+
+    private static func profileSynced(_ kind: SyncableRecordKind) -> CloudSyncRecordPolicy {
+        CloudSyncRecordPolicy(
+            recordKind: kind,
+            trustLevel: .trusted,
+            cloudInclusion: .syncToProfileBackend,
             retentionRule: .retainUntilUserDeletes,
             conflictPolicy: .mergeTrustedFields,
             exportableByUser: true,
