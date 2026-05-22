@@ -1009,7 +1009,11 @@ private struct DashboardView: View {
 
     private func insightNavigationLink(_ insight: BudgetInsight) -> some View {
         NavigationLink {
-            InsightDetailView(insight: insight)
+            if insight.type == .safeToSpendForecast {
+                SafeToSpendForecastDetailView()
+            } else {
+                InsightDetailView(insight: insight)
+            }
         } label: {
             BudgetPalInsightCard(
                 title: insight.title,
@@ -1048,7 +1052,7 @@ private struct DashboardView: View {
     @ViewBuilder
     private func forecastStrip(_ insight: BudgetInsight) -> some View {
         NavigationLink {
-            InsightDetailView(insight: insight)
+            SafeToSpendForecastDetailView()
         } label: {
             HStack(alignment: .top, spacing: BudgetPalSpacing.sm) {
                 Image(systemName: "chart.line.uptrend.xyaxis")
@@ -2778,6 +2782,392 @@ private struct InsightDetailView: View {
         isSummarizing = true
         defer { isSummarizing = false }
         aiSummary = await store.summarizeInsightWithAI(insight)
+    }
+}
+
+private struct SafeToSpendForecastDetailView: View {
+    @EnvironmentObject private var store: BudgetPalStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealsMethodology = false
+
+    private var forecast: SafeToSpendForecast {
+        store.safeToSpendForecast
+    }
+
+    private var tone: BudgetPalTone {
+        switch forecast.status {
+        case .healthy:
+            return .healthy
+        case .tight:
+            return .warning
+        case .risk:
+            return .risk
+        }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                BudgetPalCard(style: .primary, tone: tone) {
+                    VStack(alignment: .leading, spacing: BudgetPalSpacing.lg) {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: BudgetPalSpacing.xs) {
+                                Text("Projected Safe to Spend")
+                                    .font(.budgetPalSectionTitle)
+                                Text(forecastPeriodText)
+                                    .font(.budgetPalMetadata)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            BudgetPalStatusPill(statusLabel, tone: tone)
+                        }
+
+                        Text(store.money(forecast.projectedEndSafeToSpend))
+                            .font(.budgetPalHeroMoney)
+                            .foregroundStyle(forecast.status == .risk ? tone.color : .primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.56)
+
+                        HStack(alignment: .top, spacing: BudgetPalSpacing.sm) {
+                            Image(systemName: tone.iconName)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(tone.color)
+                                .padding(.top, 2)
+                            Text(statusMessage)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets(
+                top: BudgetPalSpacing.sm,
+                leading: BudgetPalSpacing.md,
+                bottom: BudgetPalSpacing.sm,
+                trailing: BudgetPalSpacing.md
+            ))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
+            Section {
+                BudgetPalCard(style: .secondary, tone: tone) {
+                    VStack(alignment: .leading, spacing: BudgetPalSpacing.md) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: BudgetPalSpacing.xs) {
+                                Text("Forecast Timeline")
+                                    .font(.budgetPalSectionTitle)
+                                Text("Lowest point: \(store.money(forecast.projectedMinimumSafeToSpend)) on \(store.shortDate(forecast.projectedMinimumDate))")
+                                    .font(.budgetPalMetadata)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chart.line.uptrend.xyaxis")
+                                .font(.headline.weight(.semibold))
+                                .foregroundStyle(tone.color)
+                        }
+
+                        SafeToSpendProjectionChart(
+                            points: forecast.projectionPoints,
+                            impacts: forecast.upcomingImpacts,
+                            minimumDate: forecast.projectedMinimumDate,
+                            tone: tone
+                        )
+                        .frame(height: 190)
+                        .accessibilityLabel("Safe to Spend forecast timeline")
+                        .accessibilityValue(statusMessage)
+
+                        HStack(spacing: BudgetPalSpacing.sm) {
+                            forecastLegend("Income", tone: .healthy, systemImage: "arrow.down.circle.fill")
+                            forecastLegend("Bills", tone: .warning, systemImage: "calendar.badge.clock")
+                            forecastLegend("Low point", tone: tone, systemImage: "smallcircle.filled.circle")
+                        }
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets(
+                top: BudgetPalSpacing.xs,
+                leading: BudgetPalSpacing.md,
+                bottom: BudgetPalSpacing.xs,
+                trailing: BudgetPalSpacing.md
+            ))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
+            Section {
+                if forecast.upcomingImpacts.isEmpty {
+                    BudgetPalEmptyState(
+                        title: "No upcoming changes in this forecast",
+                        message: "New income, bills, and expenses will appear here as your month changes.",
+                        tone: .healthy,
+                        systemImage: "checkmark.seal"
+                    )
+                } else {
+                    ForEach(forecast.upcomingImpacts.prefix(8)) { impact in
+                        forecastImpactRow(impact)
+                    }
+                }
+            } header: {
+                BudgetPalSectionHeader("Upcoming Impacts", subtitle: "What changes the projection from here.")
+            }
+
+            Section {
+                BudgetPalMetricRow(
+                    title: "Income this period",
+                    value: store.money(forecast.incomeIncluded),
+                    tone: .healthy,
+                    systemImage: "arrow.down.circle.fill"
+                )
+                BudgetPalMetricRow(
+                    title: "Expenses so far",
+                    value: store.money(forecast.expensesIncluded),
+                    tone: .info,
+                    systemImage: "cart.fill"
+                )
+                BudgetPalMetricRow(
+                    title: "Unpaid bills ahead",
+                    value: store.money(forecast.unpaidBillsIncluded),
+                    tone: forecast.unpaidBillsIncluded.amount > 0 ? .warning : .healthy,
+                    systemImage: "calendar.badge.clock"
+                )
+            } header: {
+                BudgetPalSectionHeader("Forecast Breakdown")
+            }
+
+            Section {
+                StatRow(title: "Current budget cycle", value: store.state.budgetPeriod.name)
+                StatRow(title: "Projected through", value: store.shortDate(forecast.horizonEndDate))
+                StatRow(title: "Updated", value: store.shortDate(forecast.asOfDate))
+            } header: {
+                BudgetPalSectionHeader("Forecast Period")
+            }
+
+            Section {
+                DisclosureGroup("How this forecast works", isExpanded: $revealsMethodology) {
+                    Text("BudgetPal looks ahead using your latest income, bills, expenses, and paid bill updates. Safe to Spend adjusts as those upcoming changes move through the month.")
+                        .font(.budgetPalMetadata)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            FooterListSpacer()
+        }
+        .navigationTitle("Forecast")
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: forecast.projectedEndSafeToSpend.amount)
+    }
+
+    private var statusLabel: String {
+        switch forecast.status {
+        case .healthy:
+            return "On track"
+        case .tight:
+            return "Watch"
+        case .risk:
+            return "Risk"
+        }
+    }
+
+    private var forecastPeriodText: String {
+        "\(store.shortDate(forecast.asOfDate)) to \(store.shortDate(forecast.horizonEndDate))"
+    }
+
+    private var statusMessage: String {
+        switch forecast.status {
+        case .healthy:
+            return "You're projected to stay positive through this forecast."
+        case .tight:
+            return "Your spending may get tight near \(store.shortDate(forecast.projectedMinimumDate))."
+        case .risk:
+            return "Your forecast may drop below \(store.money(Money(amount: 0, currencyCode: forecast.projectedMinimumSafeToSpend.currencyCode))) on \(store.shortDate(forecast.projectedMinimumDate))."
+        }
+    }
+
+    private func forecastLegend(_ title: String, tone: BudgetPalTone, systemImage: String) -> some View {
+        Label {
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+        } icon: {
+            Image(systemName: systemImage)
+                .font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(tone.color)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func forecastImpactRow(_ impact: SafeToSpendForecastImpact) -> some View {
+        let rowTone = impact.amount.amount >= 0 ? BudgetPalTone.healthy : BudgetPalTone.warning
+        return HStack(alignment: .center, spacing: BudgetPalSpacing.md) {
+            Image(systemName: impactIcon(impact))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(rowTone.color)
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: BudgetPalSpacing.xs) {
+                Text(impact.title)
+                    .font(.body.weight(.medium))
+                Text("\(impactKindLabel(impact)) · \(store.shortDate(impact.date))")
+                    .font(.budgetPalMetadata)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: BudgetPalSpacing.sm)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(signedMoney(impact.amount))
+                    .font(.budgetPalRowValue)
+                    .foregroundStyle(rowTone.color)
+                Text(store.money(impact.projectedSafeToSpendAfterImpact))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, BudgetPalSpacing.xs)
+    }
+
+    private func impactIcon(_ impact: SafeToSpendForecastImpact) -> String {
+        switch impact.kind {
+        case .income:
+            return "arrow.down.circle.fill"
+        case .bill:
+            return "calendar.badge.clock"
+        case .expense:
+            return "cart.fill"
+        }
+    }
+
+    private func impactKindLabel(_ impact: SafeToSpendForecastImpact) -> String {
+        switch impact.kind {
+        case .income:
+            return "Income"
+        case .bill:
+            return "Bill"
+        case .expense:
+            return "Expense"
+        }
+    }
+
+    private func signedMoney(_ money: Money) -> String {
+        if money.amount < 0 {
+            return "-\(store.money(Money(amount: -money.amount, currencyCode: money.currencyCode)))"
+        }
+        return "+\(store.money(money))"
+    }
+}
+
+private struct SafeToSpendProjectionChart: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var points: [SafeToSpendForecastPoint]
+    var impacts: [SafeToSpendForecastImpact]
+    var minimumDate: Date
+    var tone: BudgetPalTone
+    @State private var drawProgress = 0.0
+
+    var body: some View {
+        GeometryReader { proxy in
+            let resolvedPoints = points.isEmpty ? [SafeToSpendForecastPoint(date: Date(), projectedSafeToSpend: .zero)] : points
+            let coordinates = chartCoordinates(for: resolvedPoints, size: proxy.size)
+
+            ZStack {
+                baselinePath(points: coordinates, size: proxy.size)
+                    .stroke(.secondary.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 6]))
+
+                projectionPath(points: coordinates)
+                    .trim(from: 0, to: drawProgress)
+                    .stroke(
+                        LinearGradient(
+                            colors: [tone.color.opacity(0.65), tone.color],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ),
+                        style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round)
+                    )
+
+                ForEach(Array(markerCoordinates(for: resolvedPoints, coordinates: coordinates).enumerated()), id: \.offset) { _, marker in
+                    Circle()
+                        .fill(marker.color)
+                        .frame(width: marker.isMinimum ? 11 : 8, height: marker.isMinimum ? 11 : 8)
+                        .overlay {
+                            Circle()
+                                .stroke(.background.opacity(0.85), lineWidth: 2)
+                        }
+                        .position(marker.point)
+                        .opacity(drawProgress)
+                }
+            }
+            .padding(.vertical, BudgetPalSpacing.sm)
+            .onAppear {
+                drawProgress = reduceMotion ? 1 : 0
+                guard !reduceMotion else { return }
+                withAnimation(.easeOut(duration: 0.75)) {
+                    drawProgress = 1
+                }
+            }
+            .onChange(of: points.map(\.id).joined(separator: ",")) {
+                drawProgress = reduceMotion ? 1 : 0
+                guard !reduceMotion else { return }
+                withAnimation(.easeOut(duration: 0.75)) {
+                    drawProgress = 1
+                }
+            }
+        }
+    }
+
+    private func chartCoordinates(for points: [SafeToSpendForecastPoint], size: CGSize) -> [CGPoint] {
+        let amounts = points.map(\.projectedSafeToSpend.amount)
+        let minAmount = amounts.min() ?? 0
+        let maxAmount = amounts.max() ?? 0
+        let range = max(maxAmount - minAmount, 1)
+        let width = max(size.width - 12, 1)
+        let height = max(size.height - 20, 1)
+
+        return points.enumerated().map { index, point in
+            let xRatio = points.count == 1 ? 0 : Double(index) / Double(points.count - 1)
+            let yDecimal = (point.projectedSafeToSpend.amount - minAmount) / range
+            let yRatio = NSDecimalNumber(decimal: yDecimal).doubleValue
+            return CGPoint(
+                x: 6 + (width * xRatio),
+                y: 10 + (height * (1 - min(max(yRatio, 0), 1)))
+            )
+        }
+    }
+
+    private func projectionPath(points: [CGPoint]) -> Path {
+        Path { path in
+            guard let first = points.first else { return }
+            path.move(to: first)
+            for point in points.dropFirst() {
+                path.addLine(to: point)
+            }
+        }
+    }
+
+    private func baselinePath(points: [CGPoint], size: CGSize) -> Path {
+        Path { path in
+            let y = points.last?.y ?? size.height / 2
+            path.move(to: CGPoint(x: 6, y: y))
+            path.addLine(to: CGPoint(x: max(size.width - 6, 6), y: y))
+        }
+    }
+
+    private func markerCoordinates(
+        for points: [SafeToSpendForecastPoint],
+        coordinates: [CGPoint]
+    ) -> [(point: CGPoint, color: Color, isMinimum: Bool)] {
+        let calendar = Calendar.current
+        let incomeDates = Set(impacts.filter { $0.kind == .income }.map { calendar.startOfDay(for: $0.date) })
+        let billDates = Set(impacts.filter { $0.kind == .bill }.map { calendar.startOfDay(for: $0.date) })
+        let minimumDay = calendar.startOfDay(for: minimumDate)
+
+        return zip(points, coordinates).compactMap { point, coordinate in
+            let day = calendar.startOfDay(for: point.date)
+            if day == minimumDay {
+                return (coordinate, tone.color, true)
+            }
+            if incomeDates.contains(day) {
+                return (coordinate, BudgetPalTone.healthy.color, false)
+            }
+            if billDates.contains(day) {
+                return (coordinate, BudgetPalTone.warning.color, false)
+            }
+            return nil
+        }
     }
 }
 

@@ -66,6 +66,172 @@ final class AdvancedBudgetingInsightsTests: XCTestCase {
         XCTAssertEqual(forecast.unpaidBillsIncluded, Money(amount: 700))
         XCTAssertEqual(forecast.currentPeriodSafeToSpend, Money(amount: -230))
         XCTAssertEqual(forecast.projectedMinimumSafeToSpend, Money(amount: -230))
+        XCTAssertEqual(Self.day(forecast.projectedMinimumDate), "2026-05-10")
+        XCTAssertEqual(forecast.projectedEndSafeToSpend, Money(amount: -230))
+        XCTAssertEqual(forecast.status, .risk)
+        XCTAssertFalse(forecast.projectionPoints.isEmpty)
+        XCTAssertEqual(forecast.upcomingImpacts.map(\.title), ["Rent", "Electric"])
+    }
+
+    func testForecastTimelineIncludesFutureIncomeAndUnpaidBillDips() throws {
+        let period = try Self.period()
+        let forecast = AdvancedBudgetingInsightGenerator.makeSafeToSpendForecast(
+            income: [
+                try Income(
+                    id: UUID(uuidString: "00000000-0000-0000-0000-000000000501")!,
+                    name: "Salary",
+                    amount: Money(amount: 1_000),
+                    receivedDate: try Self.date("2026-05-10T00:00:00Z")
+                )
+            ],
+            bills: [
+                try Bill(
+                    id: UUID(uuidString: "00000000-0000-0000-0000-000000000601")!,
+                    name: "Internet",
+                    amount: Money(amount: 400),
+                    dueDate: try Self.date("2026-05-12T00:00:00Z"),
+                    paymentState: .unpaid
+                )
+            ],
+            expenses: [
+                try Expense(
+                    name: "Groceries",
+                    amount: Money(amount: 100),
+                    spentAt: try Self.date("2026-05-09T00:00:00Z"),
+                    categoryID: UUID(uuidString: "00000000-0000-0000-0000-000000000901")!
+                )
+            ],
+            context: BudgetInsightGenerationContext(
+                currentPeriod: period,
+                today: try Self.date("2026-05-08T00:00:00Z"),
+                forecastHorizonDays: 6
+            )
+        )
+
+        XCTAssertEqual(forecast.projectionPoints.map { Self.day($0.date) }, [
+            "2026-05-08",
+            "2026-05-09",
+            "2026-05-10",
+            "2026-05-11",
+            "2026-05-12",
+            "2026-05-13",
+            "2026-05-14"
+        ])
+        XCTAssertEqual(forecast.projectionPoints.map { $0.projectedSafeToSpend.amount }, [
+            Decimal(0),
+            Decimal(-100),
+            Decimal(900),
+            Decimal(900),
+            Decimal(500),
+            Decimal(500),
+            Decimal(500)
+        ])
+        XCTAssertEqual(
+            forecast.upcomingImpacts.map { $0.kind },
+            [
+                SafeToSpendForecastImpactKind.expense,
+                SafeToSpendForecastImpactKind.income,
+                SafeToSpendForecastImpactKind.bill
+            ]
+        )
+        XCTAssertEqual(forecast.projectedMinimumSafeToSpend, Money(amount: -100))
+        XCTAssertEqual(Self.day(forecast.projectedMinimumDate), "2026-05-09")
+        XCTAssertEqual(forecast.status, SafeToSpendForecastStatus.risk)
+    }
+
+    func testForecastExcludesPaidBillsFromUpcomingImpacts() throws {
+        let period = try Self.period()
+        let paidBillID = UUID(uuidString: "00000000-0000-0000-0000-000000000701")!
+        let forecast = AdvancedBudgetingInsightGenerator.makeSafeToSpendForecast(
+            income: [],
+            bills: [
+                try Bill(
+                    id: paidBillID,
+                    name: "Already paid",
+                    amount: Money(amount: 300),
+                    dueDate: try Self.date("2026-05-12T00:00:00Z"),
+                    paymentState: .unpaid
+                )
+            ],
+            expenses: [],
+            context: BudgetInsightGenerationContext(
+                currentPeriod: period,
+                today: try Self.date("2026-05-08T00:00:00Z"),
+                forecastHorizonDays: 6,
+                paymentOverrides: [
+                    BillPaymentOverride(
+                        billID: paidBillID,
+                        occurrenceDate: try Self.date("2026-05-12T00:00:00Z"),
+                        paymentState: .paid(on: try Self.date("2026-05-07T00:00:00Z"))
+                    )
+                ]
+            )
+        )
+
+        XCTAssertTrue(forecast.upcomingImpacts.isEmpty)
+        XCTAssertTrue(forecast.projectionPoints.allSatisfy { $0.projectedSafeToSpend == Money(amount: 0) })
+    }
+
+    func testForecastUsesRecurringRecordsAndIncomeActualOverrides() throws {
+        let period = try Self.period()
+        let incomeID = UUID(uuidString: "00000000-0000-0000-0000-000000000801")!
+        let overrideDate = try Self.date("2026-05-15T00:00:00Z")
+        let forecast = AdvancedBudgetingInsightGenerator.makeSafeToSpendForecast(
+            income: [
+                try Income(
+                    id: incomeID,
+                    name: "Variable pay",
+                    amount: Money(amount: 500),
+                    amountType: .variableEstimate,
+                    receivedDate: try Self.date("2026-05-01T00:00:00Z"),
+                    recurrence: try RecurrenceRule(frequency: .biweekly)
+                )
+            ],
+            bills: [],
+            expenses: [],
+            context: BudgetInsightGenerationContext(
+                currentPeriod: period,
+                today: try Self.date("2026-05-08T00:00:00Z"),
+                forecastHorizonDays: 10,
+                incomeAmountOverrides: [
+                    IncomeAmountOverride(
+                        incomeID: incomeID,
+                        occurrenceDate: overrideDate,
+                        actualAmount: Money(amount: 700)
+                    )
+                ]
+            )
+        )
+
+        XCTAssertEqual(forecast.upcomingImpacts.map(\.title), ["Variable pay"])
+        XCTAssertEqual(forecast.upcomingImpacts.first?.amount, Money(amount: 700))
+        XCTAssertEqual(forecast.projectedEndSafeToSpend, Money(amount: 1_200))
+    }
+
+    func testForecastHorizonIsCappedAtBudgetPeriodEnd() throws {
+        let period = try BudgetPeriod(
+            name: "Short May",
+            startDate: try Self.date("2026-05-01T00:00:00Z"),
+            endDate: try Self.date("2026-05-11T00:00:00Z")
+        )
+        let forecast = AdvancedBudgetingInsightGenerator.makeSafeToSpendForecast(
+            income: [],
+            bills: [],
+            expenses: [],
+            context: BudgetInsightGenerationContext(
+                currentPeriod: period,
+                today: try Self.date("2026-05-08T00:00:00Z"),
+                forecastHorizonDays: 30
+            )
+        )
+
+        XCTAssertEqual(Self.day(forecast.horizonEndDate), "2026-05-11")
+        XCTAssertEqual(forecast.projectionPoints.map { Self.day($0.date) }, [
+            "2026-05-08",
+            "2026-05-09",
+            "2026-05-10",
+            "2026-05-11"
+        ])
     }
 
     func testCategoryAndRecurringInsightsAreLabeledAsProposals() throws {
@@ -92,6 +258,24 @@ final class AdvancedBudgetingInsightsTests: XCTestCase {
         XCTAssertFalse(policy.aiMayUseUntrustedProposalsAsFact)
         XCTAssertTrue(policy.forbiddenAdviceAreas.contains("investment"))
         XCTAssertTrue(policy.forbiddenAdviceAreas.contains("professional financial advice"))
+    }
+
+    private static func period() throws -> BudgetPeriod {
+        try BudgetPeriod(
+            name: "May 2026",
+            startDate: date("2026-05-01T00:00:00Z"),
+            endDate: date("2026-06-01T00:00:00Z")
+        )
+    }
+
+    private static func date(_ string: String) throws -> Date {
+        try XCTUnwrap(ISO8601DateFormatter().date(from: string))
+    }
+
+    private static func day(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withFullDate]
+        return formatter.string(from: date)
     }
 
     private struct InsightFixture {

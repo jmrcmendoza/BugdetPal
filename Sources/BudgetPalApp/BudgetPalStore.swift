@@ -549,9 +549,27 @@ final class BudgetPalStore: ObservableObject {
                 currentPeriod: state.budgetPeriod,
                 today: Date(),
                 currencyCode: state.preferences.currencyCode,
-                paymentOverrides: state.paymentOverrides
+                paymentOverrides: state.paymentOverrides,
+                incomeAmountOverrides: state.incomeAmountOverrides,
+                exchangeRates: state.exchangeRateCache
             ),
             settings: state.insightSettings
+        )
+    }
+
+    var safeToSpendForecast: SafeToSpendForecast {
+        AdvancedBudgetingInsightGenerator.makeSafeToSpendForecast(
+            income: state.income,
+            bills: state.bills,
+            expenses: state.expenses,
+            context: BudgetInsightGenerationContext(
+                currentPeriod: state.budgetPeriod,
+                today: Date(),
+                currencyCode: state.preferences.currencyCode,
+                paymentOverrides: state.paymentOverrides,
+                incomeAmountOverrides: state.incomeAmountOverrides,
+                exchangeRates: state.exchangeRateCache
+            )
         )
     }
 

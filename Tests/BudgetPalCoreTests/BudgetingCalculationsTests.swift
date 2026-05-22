@@ -329,7 +329,8 @@ final class BudgetingCalculationsTests: XCTestCase {
 
         XCTAssertEqual(forecast.incomeIncluded, Money(amount: 1_000))
         XCTAssertEqual(forecast.currentPeriodSafeToSpend, Money(amount: 1_000))
-        XCTAssertEqual(forecast.projectedMinimumSafeToSpend, Money(amount: 1_000))
+        XCTAssertEqual(forecast.projectedMinimumSafeToSpend, Money(amount: 0))
+        XCTAssertEqual(forecast.projectedEndSafeToSpend, Money(amount: 1_000))
     }
 
     func testDefaultCategoriesProvideMVPAssignments() throws {

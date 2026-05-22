@@ -126,6 +126,8 @@ public struct BudgetInsightGenerationContext: Codable, Equatable, Sendable {
     public var forecastHorizonDays: Int
     public var currencyCode: String
     public var paymentOverrides: [BillPaymentOverride]
+    public var incomeAmountOverrides: [IncomeAmountOverride]
+    public var exchangeRates: ExchangeRateCache
 
     public init(
         currentPeriod: BudgetPeriod,
@@ -133,7 +135,9 @@ public struct BudgetInsightGenerationContext: Codable, Equatable, Sendable {
         today: Date,
         forecastHorizonDays: Int = 14,
         currencyCode: String = SupportedCurrency.defaultHomeCurrency.rawValue,
-        paymentOverrides: [BillPaymentOverride] = []
+        paymentOverrides: [BillPaymentOverride] = [],
+        incomeAmountOverrides: [IncomeAmountOverride] = [],
+        exchangeRates: ExchangeRateCache = ExchangeRateCache()
     ) {
         self.currentPeriod = currentPeriod
         self.comparisonPeriod = comparisonPeriod
@@ -141,6 +145,56 @@ public struct BudgetInsightGenerationContext: Codable, Equatable, Sendable {
         self.forecastHorizonDays = max(1, forecastHorizonDays)
         self.currencyCode = currencyCode
         self.paymentOverrides = paymentOverrides
+        self.incomeAmountOverrides = incomeAmountOverrides
+        self.exchangeRates = exchangeRates
+    }
+}
+
+public enum SafeToSpendForecastStatus: String, Codable, Equatable, Sendable {
+    case healthy
+    case tight
+    case risk
+}
+
+public enum SafeToSpendForecastImpactKind: String, Codable, Equatable, Sendable {
+    case income
+    case bill
+    case expense
+}
+
+public struct SafeToSpendForecastPoint: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { ISO8601DateFormatter().string(from: date) }
+    public var date: Date
+    public var projectedSafeToSpend: Money
+
+    public init(date: Date, projectedSafeToSpend: Money) {
+        self.date = date
+        self.projectedSafeToSpend = projectedSafeToSpend
+    }
+}
+
+public struct SafeToSpendForecastImpact: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var kind: SafeToSpendForecastImpactKind
+    public var title: String
+    public var date: Date
+    public var amount: Money
+    public var projectedSafeToSpendAfterImpact: Money
+
+    public init(
+        id: String,
+        kind: SafeToSpendForecastImpactKind,
+        title: String,
+        date: Date,
+        amount: Money,
+        projectedSafeToSpendAfterImpact: Money
+    ) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.date = date
+        self.amount = amount
+        self.projectedSafeToSpendAfterImpact = projectedSafeToSpendAfterImpact
     }
 }
 
@@ -149,6 +203,11 @@ public struct SafeToSpendForecast: Codable, Equatable, Sendable {
     public var horizonEndDate: Date
     public var currentPeriodSafeToSpend: Money
     public var projectedMinimumSafeToSpend: Money
+    public var projectedMinimumDate: Date
+    public var projectedEndSafeToSpend: Money
+    public var status: SafeToSpendForecastStatus
+    public var projectionPoints: [SafeToSpendForecastPoint]
+    public var upcomingImpacts: [SafeToSpendForecastImpact]
     public var incomeIncluded: Money
     public var expensesIncluded: Money
     public var unpaidBillsIncluded: Money
@@ -158,6 +217,11 @@ public struct SafeToSpendForecast: Codable, Equatable, Sendable {
         horizonEndDate: Date,
         currentPeriodSafeToSpend: Money,
         projectedMinimumSafeToSpend: Money,
+        projectedMinimumDate: Date,
+        projectedEndSafeToSpend: Money,
+        status: SafeToSpendForecastStatus,
+        projectionPoints: [SafeToSpendForecastPoint],
+        upcomingImpacts: [SafeToSpendForecastImpact],
         incomeIncluded: Money,
         expensesIncluded: Money,
         unpaidBillsIncluded: Money
@@ -166,6 +230,11 @@ public struct SafeToSpendForecast: Codable, Equatable, Sendable {
         self.horizonEndDate = horizonEndDate
         self.currentPeriodSafeToSpend = currentPeriodSafeToSpend
         self.projectedMinimumSafeToSpend = projectedMinimumSafeToSpend
+        self.projectedMinimumDate = projectedMinimumDate
+        self.projectedEndSafeToSpend = projectedEndSafeToSpend
+        self.status = status
+        self.projectionPoints = projectionPoints
+        self.upcomingImpacts = upcomingImpacts
         self.incomeIncluded = incomeIncluded
         self.expensesIncluded = expensesIncluded
         self.unpaidBillsIncluded = unpaidBillsIncluded
@@ -258,7 +327,8 @@ public enum AdvancedBudgetingInsightGenerator {
         expenses: [Expense],
         context: BudgetInsightGenerationContext
     ) -> SafeToSpendForecast {
-        let horizonEndDate = Calendar(identifier: .gregorian).date(
+        let calendar = forecastCalendar()
+        let horizonEndDate = calendar.date(
             byAdding: .day,
             value: context.forecastHorizonDays,
             to: context.today
@@ -271,18 +341,223 @@ public enum AdvancedBudgetingInsightGenerator {
             period: context.currentPeriod,
             today: context.today,
             paymentOverrides: context.paymentOverrides,
-            currencyCode: context.currencyCode
+            incomeAmountOverrides: context.incomeAmountOverrides,
+            currencyCode: context.currencyCode,
+            exchangeRates: context.exchangeRates
+        )
+        let projection = makeForecastProjection(
+            income: income,
+            bills: bills,
+            expenses: expenses,
+            context: context,
+            cappedHorizon: cappedHorizon,
+            calendar: calendar
         )
 
         return SafeToSpendForecast(
             asOfDate: context.today,
             horizonEndDate: cappedHorizon,
             currentPeriodSafeToSpend: result.safeToSpend,
-            projectedMinimumSafeToSpend: result.safeToSpend,
+            projectedMinimumSafeToSpend: projection.minimum.projectedSafeToSpend,
+            projectedMinimumDate: projection.minimum.date,
+            projectedEndSafeToSpend: projection.end.projectedSafeToSpend,
+            status: forecastStatus(for: projection.minimum.projectedSafeToSpend),
+            projectionPoints: projection.points,
+            upcomingImpacts: projection.impacts,
             incomeIncluded: result.periodIncome,
             expensesIncluded: result.periodExpenses,
             unpaidBillsIncluded: result.unpaidBills
         )
+    }
+
+    private struct ForecastProjection {
+        var points: [SafeToSpendForecastPoint]
+        var impacts: [SafeToSpendForecastImpact]
+        var minimum: SafeToSpendForecastPoint
+        var end: SafeToSpendForecastPoint
+    }
+
+    private struct ForecastImpactSeed {
+        var id: String
+        var kind: SafeToSpendForecastImpactKind
+        var title: String
+        var date: Date
+        var amount: Money
+    }
+
+    private static func makeForecastProjection(
+        income: [Income],
+        bills: [Bill],
+        expenses: [Expense],
+        context: BudgetInsightGenerationContext,
+        cappedHorizon: Date,
+        calendar: Calendar
+    ) -> ForecastProjection {
+        let period = context.currentPeriod
+        let currencyCode = context.currencyCode
+        let startDate = calendar.startOfDay(for: max(context.today, period.startDate))
+        let endDate = calendar.startOfDay(for: min(cappedHorizon, period.endDate))
+
+        let incomeImpacts = RecurrenceOccurrenceGenerator.incomeOccurrences(
+            from: income,
+            in: period,
+            amountOverrides: context.incomeAmountOverrides,
+            calendar: calendar
+        ).map {
+            ForecastImpactSeed(
+                id: "income-\($0.id)",
+                kind: .income,
+                title: $0.name,
+                date: $0.receivedDate,
+                amount: convertedMoney($0.amount, currencyCode: currencyCode, exchangeRates: context.exchangeRates)
+            )
+        }
+        let billImpacts = RecurrenceOccurrenceGenerator.billOccurrences(
+            from: bills,
+            in: period,
+            paymentOverrides: context.paymentOverrides,
+            calendar: calendar
+        )
+        .filter { occurrence in
+            occurrence.spendingTreatment.countsInSafeToSpend && occurrence.paymentState == .unpaid
+        }
+        .map {
+            ForecastImpactSeed(
+                id: "bill-\($0.id)",
+                kind: .bill,
+                title: $0.name,
+                date: $0.dueDate,
+                amount: negative(convertedMoney($0.amount, currencyCode: currencyCode, exchangeRates: context.exchangeRates))
+            )
+        }
+        let expenseImpacts = expenses
+            .filter { period.contains($0.spentAt) }
+            .map {
+                ForecastImpactSeed(
+                    id: "expense-\($0.id.uuidString)",
+                    kind: .expense,
+                    title: $0.name,
+                    date: $0.spentAt,
+                    amount: negative(convertedMoney($0.amount, currencyCode: currencyCode, exchangeRates: context.exchangeRates))
+                )
+            }
+        let impactSeeds = (incomeImpacts + billImpacts + expenseImpacts).sorted {
+            if calendar.startOfDay(for: $0.date) == calendar.startOfDay(for: $1.date) {
+                return impactSortOrder($0.kind) < impactSortOrder($1.kind)
+            }
+            return $0.date < $1.date
+        }
+
+        let days = forecastDays(from: startDate, through: endDate, calendar: calendar)
+        let points = days.map { day -> SafeToSpendForecastPoint in
+            let balance = impactSeeds
+                .filter { calendar.startOfDay(for: $0.date) <= day }
+                .map(\.amount)
+                .reduce(Money(amount: 0, currencyCode: currencyCode)) { partial, next in
+                    Money(amount: partial.amount + next.amount, currencyCode: currencyCode)
+                }
+            return SafeToSpendForecastPoint(date: day, projectedSafeToSpend: balance)
+        }
+        let fallbackPoint = SafeToSpendForecastPoint(
+            date: startDate,
+            projectedSafeToSpend: Money(amount: 0, currencyCode: currencyCode)
+        )
+        let resolvedPoints = points.isEmpty ? [fallbackPoint] : points
+        let minimum = resolvedPoints.min {
+            $0.projectedSafeToSpend.amount < $1.projectedSafeToSpend.amount
+        } ?? fallbackPoint
+        let end = resolvedPoints.last ?? fallbackPoint
+
+        let upcomingImpacts = impactSeeds
+            .filter {
+                let day = calendar.startOfDay(for: $0.date)
+                return day >= startDate && day <= endDate
+            }
+            .map { seed in
+                SafeToSpendForecastImpact(
+                    id: seed.id,
+                    kind: seed.kind,
+                    title: seed.title,
+                    date: seed.date,
+                    amount: seed.amount,
+                    projectedSafeToSpendAfterImpact: projectedAmount(on: seed.date, points: resolvedPoints, calendar: calendar)
+                )
+            }
+
+        return ForecastProjection(
+            points: resolvedPoints,
+            impacts: upcomingImpacts,
+            minimum: minimum,
+            end: end
+        )
+    }
+
+    private static func forecastDays(from startDate: Date, through endDate: Date, calendar: Calendar) -> [Date] {
+        guard startDate <= endDate else { return [startDate] }
+        var days: [Date] = []
+        var day = startDate
+        while day <= endDate {
+            days.append(day)
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day), next > day else {
+                break
+            }
+            day = next
+        }
+        return days
+    }
+
+    private static func projectedAmount(
+        on date: Date,
+        points: [SafeToSpendForecastPoint],
+        calendar: Calendar
+    ) -> Money {
+        let day = calendar.startOfDay(for: date)
+        return points.last { calendar.startOfDay(for: $0.date) <= day }?.projectedSafeToSpend
+            ?? points.first?.projectedSafeToSpend
+            ?? .zero
+    }
+
+    private static func forecastStatus(for amount: Money) -> SafeToSpendForecastStatus {
+        if amount.amount < 0 { return .risk }
+        if amount.amount == 0 { return .tight }
+        return .healthy
+    }
+
+    private static func convertedMoney(
+        _ value: Money,
+        currencyCode: String,
+        exchangeRates: ExchangeRateCache
+    ) -> Money {
+        let target = currencyCode.uppercased()
+        let source = value.currencyCode.uppercased()
+        if source == target {
+            return Money(amount: value.amount, currencyCode: target)
+        }
+        guard let rate = exchangeRates.rate(from: source, to: target) else {
+            return Money(amount: 0, currencyCode: target)
+        }
+        return Money(amount: value.amount * rate, currencyCode: target)
+    }
+
+    private static func negative(_ value: Money) -> Money {
+        Money(amount: -value.amount, currencyCode: value.currencyCode)
+    }
+
+    private static func impactSortOrder(_ kind: SafeToSpendForecastImpactKind) -> Int {
+        switch kind {
+        case .income:
+            return 0
+        case .bill:
+            return 1
+        case .expense:
+            return 2
+        }
+    }
+
+    private static func forecastCalendar() -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
     }
 
     private static func spendingTrendInsight(
@@ -464,14 +739,15 @@ public enum AdvancedBudgetingInsightGenerator {
         forecast: SafeToSpendForecast,
         context: BudgetInsightGenerationContext
     ) -> BudgetInsight {
-        BudgetInsight(
+        let tone: BudgetInsightTone = forecast.status == .risk ? .actionSuggested : forecast.status == .tight ? .watch : .informational
+        return BudgetInsight(
             type: .safeToSpendForecast,
-            tone: .informational,
+            tone: tone,
             title: "Safe to Spend forecast",
-            summary: "Current Safe to Spend is \(money(forecast.currentPeriodSafeToSpend)); projected minimum is \(money(forecast.projectedMinimumSafeToSpend)).",
+            summary: forecastSummary(forecast),
             generatedAt: context.today,
             detail: BudgetInsightDetail(
-                explanation: "Safe to Spend remains deterministic and is rebuilt from trusted records, not from AI output or cached snapshots.",
+                explanation: "Your forecast updates automatically as income, bills, and expenses change.",
                 calculationInputs: [
                     "Income: \(money(forecast.incomeIncluded))",
                     "Expenses: \(money(forecast.expensesIncluded))",
@@ -480,6 +756,17 @@ public enum AdvancedBudgetingInsightGenerator {
                 sourceRecords: [BudgetInsightSource(id: context.currentPeriod.id, kind: .budgetPeriod, displayName: context.currentPeriod.name)]
             )
         )
+    }
+
+    private static func forecastSummary(_ forecast: SafeToSpendForecast) -> String {
+        switch forecast.status {
+        case .healthy:
+            return "You're projected to stay positive through \(shortDate(forecast.horizonEndDate))."
+        case .tight:
+            return "Your spending may get tight near \(shortDate(forecast.projectedMinimumDate))."
+        case .risk:
+            return "Your forecast may drop below \(money(Money(amount: 0, currencyCode: forecast.projectedMinimumSafeToSpend.currencyCode))) on \(shortDate(forecast.projectedMinimumDate))."
+        }
     }
 
     private static func unusualSpendingInsight(
