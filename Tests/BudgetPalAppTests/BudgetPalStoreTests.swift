@@ -149,6 +149,62 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertEqual(store.lastError, "Supabase email rate limit hit. Wait a bit or configure SMTP in Supabase, then try again.")
     }
 
+    func testAccountProfileSignUpFallsBackToSignInForExistingProfile() async throws {
+        let profileService = FakeProfileSyncService()
+        profileService.signUpError = BudgetPalServiceError.supabaseRequestFailed(400, "User already registered")
+        profileService.remoteRecords = [
+            try profileRecord(
+                kind: .income,
+                id: UUID().uuidString,
+                payload: Income(
+                    name: "Remote Pay",
+                    amount: Money(amount: 1000),
+                    receivedDate: Date()
+                )
+            )
+        ]
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: MemoryProfileSessionStore(),
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+
+        XCTAssertTrue(store.hasAccountProfile)
+        XCTAssertTrue(store.isUnlocked)
+        XCTAssertEqual(profileService.signInCallCount, 1)
+        XCTAssertEqual(store.state.income.count, 1)
+        XCTAssertNil(store.lastError)
+    }
+
+    func testAccountProfileSignUpShowsExistingProfileMessageWhenFallbackSignInFails() async throws {
+        let profileService = FakeProfileSyncService()
+        profileService.signUpError = BudgetPalServiceError.supabaseRequestFailed(400, "User already registered")
+        profileService.signInError = BudgetPalServiceError.supabaseRequestFailed(400, "Invalid login credentials")
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: MemoryProfileSessionStore(),
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+
+        XCTAssertFalse(store.hasAccountProfile)
+        XCTAssertEqual(profileService.signInCallCount, 1)
+        XCTAssertEqual(store.lastError, "That email already has a BudgetPal profile. Switch to Sign In to continue.")
+    }
+
     func testAccountProfileSignUpShowsEmailConfirmationMessage() async throws {
         let profileService = FakeProfileSyncService()
         profileService.signUpError = BudgetPalServiceError.emailConfirmationRequired("user@example.com")

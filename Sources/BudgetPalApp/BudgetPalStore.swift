@@ -683,12 +683,27 @@ final class BudgetPalStore: ObservableObject {
             lastError = nil
             save()
         } catch {
+            if mode == .signUp, isExistingProfileError(error) {
+                await authenticateProfile(mode: .signIn, email: trimmedEmail, password: password, homeCurrency: homeCurrency)
+                if lastError == nil {
+                    return
+                }
+                lastError = "That email already has a BudgetPal profile. Switch to Sign In to continue."
+                return
+            }
             state.accountProfile.syncStatus = .failed
             state.accountProfile.sessionState = .signedOut
             let authErrorMessage = profileAuthErrorMessage(error, mode: mode)
             save()
             lastError = authErrorMessage
         }
+    }
+
+    private func isExistingProfileError(_ error: Error) -> Bool {
+        guard case let BudgetPalServiceError.supabaseRequestFailed(_, message) = error else {
+            return false
+        }
+        return message.localizedCaseInsensitiveContains("already registered")
     }
 
     private func profileAuthErrorMessage(_ error: Error, mode: ProfileAuthMode) -> String {
@@ -701,6 +716,9 @@ final class BudgetPalStore: ObservableObject {
         case let .supabaseRequestFailed(status, message):
             if status == 429 {
                 return "Supabase email rate limit hit. Wait a bit or configure SMTP in Supabase, then try again."
+            }
+            if mode == .signUp && message.localizedCaseInsensitiveContains("already registered") {
+                return "That email already has a BudgetPal profile. Switch to Sign In to continue."
             }
             return message
         case .missingSupabaseConfiguration:

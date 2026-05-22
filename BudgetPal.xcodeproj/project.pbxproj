@@ -30,6 +30,7 @@
 		A10000000000000000000015 /* BudgetPalServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* BudgetPalServices.swift */; };
 		A10000000000000000000016 /* BudgetPalConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* BudgetPalConfiguration.swift */; };
 		A10000000000000000000017 /* ParserPatternModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003A /* ParserPatternModels.swift */; };
+		A10000000000000000000018 /* BudgetPalDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003C /* BudgetPalDesignSystem.swift */; };
 		A20000000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -82,6 +83,7 @@
 		A10000000000000000000039 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1000000000000000000003A /* ParserPatternModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParserPatternModels.swift; sourceTree = "<group>"; };
 		A1000000000000000000003B /* BudgetPal.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BudgetPal.entitlements; sourceTree = "<group>"; };
+		A1000000000000000000003C /* BudgetPalDesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetPalDesignSystem.swift; sourceTree = "<group>"; };
 		A10000000000000000000041 /* BudgetPalCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = BudgetPalCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -127,6 +129,7 @@
 			children = (
 				A10000000000000000000021 /* BudgetPalApp.swift */,
 				A10000000000000000000038 /* BudgetPalConfiguration.swift */,
+				A1000000000000000000003C /* BudgetPalDesignSystem.swift */,
 				A10000000000000000000022 /* BudgetPalStore.swift */,
 				A10000000000000000000037 /* BudgetPalServices.swift */,
 				A10000000000000000000039 /* Info.plist */,
@@ -262,6 +265,7 @@
 			files = (
 				A10000000000000000000001 /* BudgetPalApp.swift in Sources */,
 				A10000000000000000000016 /* BudgetPalConfiguration.swift in Sources */,
+				A10000000000000000000018 /* BudgetPalDesignSystem.swift in Sources */,
 				A10000000000000000000002 /* BudgetPalStore.swift in Sources */,
 				A10000000000000000000015 /* BudgetPalServices.swift in Sources */,
 			);
