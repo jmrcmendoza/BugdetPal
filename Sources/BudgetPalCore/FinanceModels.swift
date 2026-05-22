@@ -43,15 +43,30 @@ public enum CategoryKind: String, Codable, Equatable, Sendable {
     case expense
 }
 
+public enum CategoryColorToken: String, CaseIterable, Codable, Equatable, Sendable {
+    case green
+    case blue
+    case purple
+    case orange
+    case yellow
+    case teal
+    case pink
+    case gray
+}
+
 public struct BudgetCategory: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var kind: CategoryKind
+    public var iconSystemName: String?
+    public var colorToken: CategoryColorToken?
 
     public init(
         id: UUID = UUID(),
         name: String,
-        kind: CategoryKind
+        kind: CategoryKind,
+        iconSystemName: String? = nil,
+        colorToken: CategoryColorToken? = nil
     ) throws {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw BudgetPalValidationError.emptyName
@@ -60,6 +75,8 @@ public struct BudgetCategory: Codable, Equatable, Identifiable, Sendable {
         self.id = id
         self.name = name
         self.kind = kind
+        self.iconSystemName = iconSystemName
+        self.colorToken = colorToken
     }
 }
 

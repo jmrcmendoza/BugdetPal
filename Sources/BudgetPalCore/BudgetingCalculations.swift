@@ -318,12 +318,12 @@ public enum SafeToSpendCalculator {
 public enum DefaultBudgetCategories {
     public static func all() throws -> [BudgetCategory] {
         [
-            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c001")!, name: "Income", kind: .income),
-            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c002")!, name: "Housing", kind: .bill),
-            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c003")!, name: "Utilities", kind: .bill),
-            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c004")!, name: "Groceries", kind: .expense),
-            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c005")!, name: "Transport", kind: .expense),
-            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c006")!, name: "Shopping", kind: .expense)
+            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c001")!, name: "Income", kind: .income, iconSystemName: "arrow.down.circle.fill", colorToken: .green),
+            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c002")!, name: "Housing", kind: .bill, iconSystemName: "house.fill", colorToken: .orange),
+            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c003")!, name: "Utilities", kind: .bill, iconSystemName: "bolt.fill", colorToken: .yellow),
+            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c004")!, name: "Groceries", kind: .expense, iconSystemName: "cart.fill", colorToken: .green),
+            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c005")!, name: "Transport", kind: .expense, iconSystemName: "car.fill", colorToken: .blue),
+            try BudgetCategory(id: UUID(uuidString: "00000000-0000-0000-0000-00000000c006")!, name: "Shopping", kind: .expense, iconSystemName: "bag.fill", colorToken: .purple)
         ]
     }
 }

@@ -63,6 +63,42 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertEqual(boundary.maxMessages, 500)
     }
 
+    func testAddCategoryPersistsPresentationMetadata() throws {
+        let url = temporaryURL()
+        let store = BudgetPalStore(
+            storageURL: url,
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        store.load()
+
+        store.addCategory(
+            name: "Subscriptions",
+            kind: .expense,
+            iconSystemName: "sparkles",
+            colorToken: .purple
+        )
+
+        let category = try XCTUnwrap(store.state.categories.first { $0.name == "Subscriptions" })
+        XCTAssertEqual(category.iconSystemName, "sparkles")
+        XCTAssertEqual(category.colorToken, .purple)
+
+        let reloaded = BudgetPalStore(
+            storageURL: url,
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient()
+        )
+        reloaded.load()
+
+        let reloadedCategory = try XCTUnwrap(reloaded.state.categories.first { $0.name == "Subscriptions" })
+        XCTAssertEqual(reloadedCategory.iconSystemName, "sparkles")
+        XCTAssertEqual(reloadedCategory.colorToken, .purple)
+    }
+
     func testLocalAccountPersistsAndUnlockSessionExpiresAfterConfiguredDuration() throws {
         let url = temporaryURL()
         let credentials = MemoryCredentialStore()
@@ -2415,7 +2451,9 @@ private final class FakeProfileSyncService: ProfileSyncService {
     var pullCallCount = 0
     var signOutCallCount = 0
     var deleteAccountCallCount = 0
+    var signInCallCount = 0
     var signUpError: Error?
+    var signInError: Error?
     var pushError: Error?
 
     func signUp(email: String, password: String) async throws -> ProfileAuthSession {
@@ -2426,7 +2464,11 @@ private final class FakeProfileSyncService: ProfileSyncService {
     }
 
     func signIn(email: String, password: String) async throws -> ProfileAuthSession {
-        session(email: email)
+        signInCallCount += 1
+        if let signInError {
+            throw signInError
+        }
+        return session(email: email)
     }
 
     func refreshSession(_ session: ProfileAuthSession) async throws -> ProfileAuthSession {

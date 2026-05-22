@@ -95,6 +95,10 @@ private struct RootView: View {
                 }
                 .sheet(item: $quickActionSheet) { sheet in
                     quickActionView(sheet)
+                    #if os(iOS)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+                    #endif
                 }
                 .onChange(of: showingQuickActions) { _, isPresented in
                     guard !isPresented, let pendingQuickActionSheet else { return }
@@ -312,13 +316,6 @@ private struct QuickActionSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(BudgetPalSpacing.lg)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-            }
         }
     }
 
@@ -1423,8 +1420,13 @@ private struct DashboardView: View {
     }
 
     private func categoryIcon(for id: UUID?) -> String {
+        if let id,
+           let category = store.state.categories.first(where: { $0.id == id }),
+           let icon = category.iconSystemName {
+            return icon
+        }
         let name = categoryName(for: id).lowercased()
-        if name.contains("grocer") { return "basket.fill" }
+        if name.contains("grocer") { return "cart.fill" }
         if name.contains("transport") { return "car.fill" }
         if name.contains("shop") { return "bag.fill" }
         if name.contains("housing") { return "house.fill" }
@@ -1508,19 +1510,6 @@ private struct RecordsView: View {
             }
             .navigationTitle("Records")
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedSegment)
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Menu {
-                        Button("Income") { sheet = .income(nil) }
-                        Button("Bill") { sheet = .bill(nil) }
-                        Button("Expense") { sheet = .expense(nil) }
-                        Button("Category") { sheet = .category }
-                    } label: {
-                        Image(systemName: "plus.circle")
-                    }
-                    .accessibilityLabel("Add record")
-                }
-            }
             .sheet(item: $sheet) { sheet in
                 switch sheet {
                 case let .income(record):
@@ -1532,6 +1521,10 @@ private struct RecordsView: View {
                 case .category:
                     CategoryFormView()
                 }
+                #if os(iOS)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                #endif
             }
         }
     }
@@ -1778,8 +1771,13 @@ private struct RecordsView: View {
     }
 
     private func categoryIcon(for id: UUID?, kind fallbackKind: CategoryKind) -> String {
+        if let id,
+           let category = store.state.categories.first(where: { $0.id == id }),
+           let icon = category.iconSystemName {
+            return icon
+        }
         let name = categoryName(for: id).lowercased()
-        if name.contains("grocer") { return "basket.fill" }
+        if name.contains("grocer") { return "cart.fill" }
         if name.contains("transport") { return "car.fill" }
         if name.contains("shop") { return "bag.fill" }
         if name.contains("housing") { return "house.fill" }
@@ -1837,7 +1835,6 @@ private struct RecordsView: View {
 
 private struct ManageCategoriesView: View {
     @EnvironmentObject private var store: BudgetPalStore
-    @State private var showingAdd = false
 
     var body: some View {
         List {
@@ -1870,9 +1867,7 @@ private struct ManageCategoriesView: View {
                     Section(kind.rawValue.capitalized) {
                         ForEach(categories) { category in
                             HStack {
-                                Image(systemName: icon(for: category))
-                                    .foregroundStyle(tone(for: category).color)
-                                    .frame(width: 24)
+                                BudgetPalCategoryIcon(category: category, fallbackKind: category.kind, size: 34)
                                 Text(category.name)
                                     .font(.body.weight(.medium))
                                 Spacer()
@@ -1888,32 +1883,10 @@ private struct ManageCategoriesView: View {
             }
         }
         .navigationTitle("Categories")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Add") {
-                    showingAdd = true
-                }
-            }
-        }
-        .sheet(isPresented: $showingAdd) {
-            CategoryFormView()
-                .environmentObject(store)
-        }
     }
 
     private func categoryCount(_ kind: CategoryKind) -> Int {
         store.state.categories.filter { $0.kind == kind }.count
-    }
-
-    private func icon(for category: BudgetCategory) -> String {
-        let name = category.name.lowercased()
-        if name.contains("grocer") { return "basket.fill" }
-        if name.contains("transport") { return "car.fill" }
-        if name.contains("shop") { return "bag.fill" }
-        if name.contains("housing") { return "house.fill" }
-        if name.contains("utilit") { return "bolt.fill" }
-        if name.contains("income") { return "arrow.down.circle.fill" }
-        return "tag.fill"
     }
 
     private func tone(for category: BudgetCategory) -> BudgetPalTone {
@@ -3057,13 +3030,267 @@ private struct CurrencyPicker: View {
     }
 }
 
+private struct PremiumFormScaffold<Content: View>: View {
+    var title: String
+    var subtitle: String
+    var iconName: String
+    var accentColor: Color
+    var saveTitle: String
+    var saveEnabled: Bool
+    var save: () -> Void
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: BudgetPalSpacing.lg) {
+                VStack(alignment: .leading, spacing: BudgetPalSpacing.sm) {
+                    Image(systemName: iconName)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(accentColor)
+                        .frame(width: 44, height: 44)
+                        .background(accentColor.opacity(0.14), in: Circle())
+                    Text(title)
+                        .font(.largeTitle.weight(.bold))
+                        .foregroundStyle(.primary)
+                    Text(subtitle)
+                        .font(.budgetPalBody)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, BudgetPalSpacing.lg)
+
+                content
+            }
+            .padding(.horizontal, BudgetPalSpacing.lg)
+            .padding(.bottom, 96)
+        }
+        .background(formBackground.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            BudgetPalBottomCTA(title: saveTitle, systemImage: "checkmark", isEnabled: saveEnabled, action: save)
+                .padding(.horizontal, BudgetPalSpacing.lg)
+                .padding(.top, BudgetPalSpacing.md)
+                .padding(.bottom, BudgetPalSpacing.sm)
+                .background(.regularMaterial)
+        }
+    }
+
+    private var formBackground: Color {
+        #if os(iOS)
+        Color(.systemGroupedBackground)
+        #else
+        Color.secondary.opacity(0.08)
+        #endif
+    }
+}
+
+private struct PremiumFormSection<Content: View>: View {
+    var title: String?
+    @ViewBuilder var content: Content
+
+    init(_ title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: BudgetPalSpacing.sm) {
+            if let title {
+                Text(title)
+                    .font(.budgetPalMetadata.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+            }
+            VStack(spacing: BudgetPalSpacing.sm) {
+                content
+            }
+        }
+    }
+}
+
+private struct PremiumTextField: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var title: String
+    var placeholder: String
+    var systemImage: String
+    var accentColor: Color
+    @Binding var text: String
+    var decimalKeyboard = false
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: BudgetPalSpacing.md) {
+            Image(systemName: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(accentColor)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: BudgetPalSpacing.xs) {
+                Text(title)
+                    .font(.budgetPalMetadata.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                TextField(placeholder, text: $text)
+                    .font(.body.weight(.medium))
+                    .focused($isFocused)
+                    #if os(iOS)
+                    .keyboardType(decimalKeyboard ? .decimalPad : .default)
+                    #endif
+            }
+        }
+        .padding(BudgetPalSpacing.md)
+        .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(isFocused ? accentColor.opacity(0.65) : .secondary.opacity(0.14), lineWidth: isFocused ? 1.4 : 1)
+        }
+        .shadow(color: isFocused ? accentColor.opacity(0.16) : .clear, radius: 12, y: 6)
+        .offset(y: isFocused && !reduceMotion ? -1 : 0)
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.86), value: isFocused)
+    }
+}
+
+private struct HeroAmountField: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var currencyCode: String
+    var accentColor: Color
+    @Binding var amount: String
+    @Binding var currencySelection: String
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(spacing: BudgetPalSpacing.md) {
+            TextField("0.00", text: $amount)
+                .font(.budgetPalHeroMoney)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.52)
+                .focused($isFocused)
+                #if os(iOS)
+                .keyboardType(.decimalPad)
+                #endif
+                .overlay(alignment: .leading) {
+                    Text(currencySymbol)
+                        .font(.title.weight(.bold))
+                        .foregroundStyle(accentColor)
+                        .offset(x: -8)
+                }
+                .padding(.horizontal, BudgetPalSpacing.lg)
+
+            Menu {
+                ForEach(SupportedCurrency.allCases) { currency in
+                    Button("\(currency.rawValue) - \(currency.displayName)") {
+                        currencySelection = currency.rawValue
+                    }
+                }
+            } label: {
+                Label(currencyCode, systemImage: "pesosign.circle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(accentColor)
+                    .padding(.horizontal, BudgetPalSpacing.md)
+                    .padding(.vertical, BudgetPalSpacing.sm)
+                    .background(accentColor.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, BudgetPalSpacing.xl)
+        .padding(.horizontal, BudgetPalSpacing.md)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .stroke(isFocused ? accentColor.opacity(0.58) : .secondary.opacity(0.12), lineWidth: isFocused ? 1.4 : 1)
+        }
+        .shadow(color: isFocused ? accentColor.opacity(0.18) : .black.opacity(0.05), radius: isFocused ? 18 : 10, y: isFocused ? 10 : 4)
+        .scaleEffect(isFocused && !reduceMotion ? 1.01 : 1)
+        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86), value: isFocused)
+    }
+
+    private var currencySymbol: String {
+        switch currencyCode.uppercased() {
+        case "PHP":
+            return "₱"
+        case "USD":
+            return "$"
+        default:
+            return currencyCode.uppercased()
+        }
+    }
+}
+
+private struct ChoiceChip<Value: Hashable>: View {
+    var title: String
+    var systemImage: String?
+    var value: Value
+    @Binding var selection: Value
+    var color: Color
+
+    var body: some View {
+        Button {
+            selection = value
+        } label: {
+            Label {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            } icon: {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.caption2.weight(.bold))
+                }
+            }
+            .foregroundStyle(isSelected ? color : .secondary)
+            .padding(.horizontal, BudgetPalSpacing.md)
+            .padding(.vertical, BudgetPalSpacing.sm)
+            .background((isSelected ? color.opacity(0.14) : Color.secondary.opacity(0.10)), in: Capsule())
+        }
+        .buttonStyle(BudgetPalPressButtonStyle())
+    }
+
+    private var isSelected: Bool {
+        selection == value
+    }
+}
+
+private struct InsightStrip: View {
+    var message: String
+    var systemImage: String
+    var color: Color
+
+    var body: some View {
+        HStack(alignment: .top, spacing: BudgetPalSpacing.sm) {
+            Image(systemName: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(color)
+                .frame(width: 22)
+            Text(message)
+                .font(.budgetPalMetadata.weight(.medium))
+                .foregroundStyle(.primary)
+            Spacer(minLength: 0)
+        }
+        .padding(BudgetPalSpacing.md)
+        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
 private struct IncomeFormView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: BudgetPalStore
     var income: Income?
+    private enum IncomeType: String, CaseIterable, Hashable {
+        case salary = "Salary"
+        case freelance = "Freelance"
+        case bonus = "Bonus"
+        case allowance = "Allowance"
+        case other = "Other"
+
+        var amountType: IncomeAmountType {
+            self == .freelance ? .variableEstimate : .fixed
+        }
+
+        static func from(_ amountType: IncomeAmountType) -> IncomeType {
+            amountType == .variableEstimate ? .freelance : .salary
+        }
+    }
+
     @State private var name: String
     @State private var amount: String
-    @State private var amountType: IncomeAmountType
+    @State private var incomeType: IncomeType
     @State private var currencyCode: String
     @State private var date: Date
     @State private var repeatsMonthly: Bool
@@ -3074,42 +3301,90 @@ private struct IncomeFormView: View {
         self.income = income
         _name = State(initialValue: income?.name ?? "")
         _amount = State(initialValue: income.map { "\($0.amount.amount)" } ?? "")
-        _amountType = State(initialValue: income?.amountType ?? .fixed)
+        _incomeType = State(initialValue: IncomeType.from(income?.amountType ?? .fixed))
         _currencyCode = State(initialValue: income?.amount.currencyCode ?? SupportedCurrency.defaultHomeCurrency.rawValue)
         _date = State(initialValue: income?.receivedDate ?? Date())
         _repeatsMonthly = State(initialValue: income?.recurrence != nil)
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if store.canUseAIAssist && income == nil {
-                    Section("AI Assistance") {
-                        TextField("e.g. salary 50000 every month", text: $draftText)
-                        Button(isDrafting ? "Drafting..." : "Draft from text") {
-                            Task { await applyDraft() }
+        PremiumFormScaffold(
+            title: income == nil ? "Record incoming money" : "Edit income",
+            subtitle: "Track your cash inflow so Safe to Spend feels grounded.",
+            iconName: "arrow.down.circle.fill",
+            accentColor: BudgetPalTone.healthy.color,
+            saveTitle: income == nil ? "Save Income" : "Update Income",
+            saveEnabled: canSave,
+            save: save
+        ) {
+            HeroAmountField(currencyCode: currencyCode, accentColor: BudgetPalTone.healthy.color, amount: $amount, currencySelection: $currencyCode)
+
+            PremiumFormSection {
+                PremiumTextField(title: "Description", placeholder: "Salary, client payment, bonus", systemImage: "text.alignleft", accentColor: BudgetPalTone.healthy.color, text: $name)
+
+                VStack(alignment: .leading, spacing: BudgetPalSpacing.sm) {
+                    Label("Income Type", systemImage: "sparkles")
+                        .font(.budgetPalMetadata.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: BudgetPalSpacing.sm) {
+                            ForEach(IncomeType.allCases, id: \.self) { type in
+                                ChoiceChip(title: type.rawValue, systemImage: type == .freelance ? "briefcase.fill" : "arrow.down.circle.fill", value: type, selection: $incomeType, color: BudgetPalTone.healthy.color)
+                            }
                         }
-                        .disabled(isDrafting || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
-                TextField("Name", text: $name)
-                Picker("Amount Type", selection: $amountType) {
-                    Text("Fixed").tag(IncomeAmountType.fixed)
-                    Text("Monthly Variable").tag(IncomeAmountType.variableEstimate)
+                .padding(BudgetPalSpacing.md)
+                .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                DatePicker(selection: $date, displayedComponents: .date) {
+                    Label("Received Date", systemImage: "calendar")
+                        .foregroundStyle(.secondary)
                 }
-                TextField(amountType == .fixed ? "Amount" : "Estimated Amount", text: $amount)
-                CurrencyPicker(selection: $currencyCode)
-                DatePicker("Date", selection: $date, displayedComponents: .date)
-                Toggle("Repeats monthly", isOn: $repeatsMonthly)
+                .padding(BudgetPalSpacing.md)
+                .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
-            .navigationTitle(income == nil ? "Add Income" : "Edit Income")
-            .toolbar { formToolbar(save: save, cancel: { dismiss() }) }
-            .onAppear {
-                if income == nil {
-                    currencyCode = store.homeCurrencyCode
+
+            PremiumFormSection("Schedule") {
+                Toggle(isOn: $repeatsMonthly) {
+                    Label("Repeats monthly", systemImage: "repeat")
+                }
+                .padding(BudgetPalSpacing.md)
+                .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                InsightStrip(
+                    message: repeatsMonthly ? "This will improve your Safe to Spend forecast each month." : "One-time income will stay tied to this budget period.",
+                    systemImage: repeatsMonthly ? "chart.line.uptrend.xyaxis" : "calendar",
+                    color: BudgetPalTone.healthy.color
+                )
+            }
+
+            if store.canUseAIAssist && income == nil {
+                PremiumFormSection("AI Assist") {
+                    PremiumTextField(title: "Draft from text", placeholder: "e.g. salary 50000 every month", systemImage: "sparkles", accentColor: BudgetPalBrand.teal, text: $draftText)
+                    Button(isDrafting ? "Drafting..." : "Draft from text") {
+                        Task { await applyDraft() }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(BudgetPalBrand.teal)
+                    .disabled(isDrafting || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
+        .onAppear {
+            if income == nil {
+                currencyCode = store.homeCurrencyCode
+            }
+        }
+    }
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        Decimal(string: amount).map { $0 > 0 } == true
+    }
+
+    private var amountType: IncomeAmountType {
+        incomeType.amountType
     }
 
     private func save() {
@@ -3223,52 +3498,151 @@ private struct BillFormView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if store.canUseAIAssist && bill == nil {
-                    Section("AI Assistance") {
-                        TextField("e.g. BPI card varies due every 20th", text: $draftText)
-                        Button(isDrafting ? "Drafting..." : "Draft from text") {
-                            Task { await applyDraft() }
-                        }
-                        .disabled(isDrafting || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
-                TextField("Name", text: $name)
-                Picker("Category", selection: $categoryID) {
-                    ForEach(store.billCategories) { category in
-                        Text(category.name).tag(category.id)
-                    }
-                }
-                Picker("Amount Type", selection: $amountType) {
-                    Text("Fixed").tag(BillAmountType.fixed)
-                    Text("Monthly Variable").tag(BillAmountType.variableEstimate)
-                }
+        PremiumFormScaffold(
+            title: bill == nil ? "Record a bill" : "Edit bill",
+            subtitle: "Plan what is due so future spending feels calmer.",
+            iconName: "receipt.fill",
+            accentColor: BudgetPalTone.warning.color,
+            saveTitle: bill == nil ? "Save Bill" : "Update Bill",
+            saveEnabled: canSave,
+            save: save
+        ) {
+            HeroAmountField(currencyCode: currencyCode, accentColor: BudgetPalTone.warning.color, amount: $amount, currencySelection: $currencyCode)
+
+            PremiumFormSection {
+                PremiumTextField(title: "Description", placeholder: "Rent, internet, card statement", systemImage: "text.alignleft", accentColor: BudgetPalTone.warning.color, text: $name)
+                billCategoryChips
+                amountTypeChips
                 if amountType == .variableEstimate {
-                    Picker("Spending", selection: $spendingTreatment) {
-                        Text("Use statement as bill").tag(BillSpendingTreatment.countsAsBill)
-                        Text("Purchases tracked separately").tag(BillSpendingTreatment.expensesTrackedSeparately)
+                    spendingTreatmentChips
+                }
+            }
+
+            PremiumFormSection("Scheduling") {
+                DatePicker(selection: $dueDate, displayedComponents: .date) {
+                    Label("Due Date", systemImage: "calendar")
+                        .foregroundStyle(.secondary)
+                }
+                .padding(BudgetPalSpacing.md)
+                .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                Toggle(isOn: $repeatsMonthly) {
+                    Label("Repeats monthly", systemImage: "repeat")
+                }
+                .padding(BudgetPalSpacing.md)
+                .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                Toggle(isOn: $reminderEnabled) {
+                    Label("Reminder", systemImage: "bell.badge")
+                }
+                .padding(BudgetPalSpacing.md)
+                .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                InsightStrip(message: dueTimingMessage, systemImage: dueTimingIcon, color: BudgetPalTone.warning.color)
+            }
+
+            PremiumFormSection("Status") {
+                Toggle(isOn: $isPaid) {
+                    Label("Already paid", systemImage: "checkmark.circle.fill")
+                }
+                .padding(BudgetPalSpacing.md)
+                .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+
+            if store.canUseAIAssist && bill == nil {
+                PremiumFormSection("AI Assist") {
+                    PremiumTextField(title: "Draft from text", placeholder: "e.g. BPI card varies due every 20th", systemImage: "sparkles", accentColor: BudgetPalBrand.teal, text: $draftText)
+                    Button(isDrafting ? "Drafting..." : "Draft from text") {
+                        Task { await applyDraft() }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(BudgetPalBrand.teal)
+                    .disabled(isDrafting || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .onAppear {
+            if let bill {
+                categoryID = bill.categoryID ?? store.billCategories.first?.id ?? UUID()
+                reminderEnabled = store.reminderEnabled(for: bill.id)
+            } else {
+                categoryID = store.billCategories.first?.id ?? UUID()
+                currencyCode = store.homeCurrencyCode
+            }
+        }
+    }
+
+    private var billCategoryChips: some View {
+        VStack(alignment: .leading, spacing: BudgetPalSpacing.sm) {
+            Label("Category", systemImage: "tag.fill")
+                .font(.budgetPalMetadata.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: BudgetPalSpacing.sm) {
+                    ForEach(store.billCategories) { category in
+                        ChoiceChip(
+                            title: category.name,
+                            systemImage: category.iconSystemName ?? "tag.fill",
+                            value: category.id,
+                            selection: $categoryID,
+                            color: (category.colorToken ?? .orange).budgetPalColor
+                        )
                     }
                 }
-                TextField(amountType == .fixed ? "Amount" : "Estimated Amount", text: $amount)
-                CurrencyPicker(selection: $currencyCode)
-                DatePicker("Due Date", selection: $dueDate, displayedComponents: .date)
-                Toggle("Paid", isOn: $isPaid)
-                Toggle("Repeats monthly", isOn: $repeatsMonthly)
-                Toggle("Reminder", isOn: $reminderEnabled)
             }
-            .onAppear {
-                if let bill {
-                    categoryID = bill.categoryID ?? store.billCategories.first?.id ?? UUID()
-                    reminderEnabled = store.reminderEnabled(for: bill.id)
-                } else {
-                    categoryID = store.billCategories.first?.id ?? UUID()
-                    currencyCode = store.homeCurrencyCode
-                }
-            }
-            .navigationTitle(bill == nil ? "Add Bill" : "Edit Bill")
-            .toolbar { formToolbar(save: save, cancel: { dismiss() }) }
         }
+        .padding(BudgetPalSpacing.md)
+        .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var amountTypeChips: some View {
+        HStack(spacing: BudgetPalSpacing.sm) {
+            ChoiceChip(title: "Fixed", systemImage: "lock.fill", value: BillAmountType.fixed, selection: $amountType, color: BudgetPalTone.warning.color)
+            ChoiceChip(title: "Monthly Variable", systemImage: "waveform.path.ecg", value: BillAmountType.variableEstimate, selection: $amountType, color: BudgetPalTone.warning.color)
+        }
+        .padding(BudgetPalSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var spendingTreatmentChips: some View {
+        VStack(alignment: .leading, spacing: BudgetPalSpacing.sm) {
+            Label("Spending", systemImage: "creditcard.fill")
+                .font(.budgetPalMetadata.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ChoiceChip(title: "Use statement as bill", systemImage: "receipt.fill", value: BillSpendingTreatment.countsAsBill, selection: $spendingTreatment, color: BudgetPalTone.warning.color)
+            ChoiceChip(title: "Purchases tracked separately", systemImage: "cart.fill", value: BillSpendingTreatment.expensesTrackedSeparately, selection: $spendingTreatment, color: BudgetPalTone.info.color)
+        }
+        .padding(BudgetPalSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        Decimal(string: amount).map { $0 > 0 } == true &&
+        store.billCategories.contains { $0.id == categoryID }
+    }
+
+    private var dueTimingMessage: String {
+        let calendar = Calendar.current
+        let startToday = calendar.startOfDay(for: Date())
+        let startDue = calendar.startOfDay(for: dueDate)
+        let days = calendar.dateComponents([.day], from: startToday, to: startDue).day ?? 0
+        let timing: String
+        if days == 0 {
+            timing = "Due today"
+        } else if days > 0 {
+            timing = "Due in \(days) day\(days == 1 ? "" : "s")"
+        } else {
+            timing = "Overdue by \(abs(days)) day\(abs(days) == 1 ? "" : "s")"
+        }
+        let reminder = reminderEnabled ? " BudgetPal will nudge you before it lands." : ""
+        return timing + "." + reminder
+    }
+
+    private var dueTimingIcon: String {
+        dueDate < Calendar.current.startOfDay(for: Date()) ? "exclamationmark.triangle.fill" : "calendar.badge.clock"
     }
 
     private func save() {
@@ -3349,39 +3723,104 @@ private struct ExpenseFormView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if store.canUseAIAssist && expense == nil {
-                    Section("AI Assistance") {
-                        TextField("e.g. groceries 850 today", text: $draftText)
+        PremiumFormScaffold(
+            title: expense == nil ? "Record an expense" : "Edit expense",
+            subtitle: "Track where your money went without making it feel heavy.",
+            iconName: "cart.fill",
+            accentColor: BudgetPalTone.info.color,
+            saveTitle: expense == nil ? "Save Expense" : "Update Expense",
+            saveEnabled: canSave,
+            save: save
+        ) {
+            HeroAmountField(currencyCode: currencyCode, accentColor: BudgetPalTone.info.color, amount: $amount, currencySelection: $currencyCode)
+
+            PremiumFormSection {
+                PremiumTextField(title: "Description", placeholder: "Groceries, coffee, ride home", systemImage: "text.alignleft", accentColor: BudgetPalTone.info.color, text: $name)
+                expenseCategoryChips
+                DatePicker(selection: $date, displayedComponents: .date) {
+                    Label("Date", systemImage: "calendar")
+                        .foregroundStyle(.secondary)
+                }
+                .padding(BudgetPalSpacing.md)
+                .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                InsightStrip(message: categorySpendingInsight, systemImage: "chart.pie.fill", color: selectedCategoryColor)
+            }
+
+            if store.canUseAIAssist && expense == nil {
+                PremiumFormSection("AI Assist") {
+                    PremiumTextField(title: "Draft from text", placeholder: "e.g. groceries 850 today", systemImage: "sparkles", accentColor: BudgetPalBrand.teal, text: $draftText)
+                    HStack(spacing: BudgetPalSpacing.sm) {
                         Button(isDrafting ? "Drafting..." : "Draft from text") {
                             Task { await applyDraft() }
                         }
                         .disabled(isDrafting || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
                         Button(isSuggestingCategory ? "Suggesting..." : "Suggest category") {
                             Task { await suggestCategory() }
                         }
                         .disabled(isSuggestingCategory || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                }
-                TextField("Name", text: $name)
-                TextField("Amount", text: $amount)
-                CurrencyPicker(selection: $currencyCode)
-                DatePicker("Date", selection: $date, displayedComponents: .date)
-                Picker("Category", selection: $categoryID) {
-                    ForEach(categories) { category in
-                        Text(category.name).tag(category.id)
-                    }
-                }
-            }
-            .navigationTitle(expense == nil ? "Add Expense" : "Edit Expense")
-            .toolbar { formToolbar(save: save, cancel: { dismiss() }) }
-            .onAppear {
-                if expense == nil {
-                    currencyCode = store.homeCurrencyCode
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(BudgetPalBrand.teal)
                 }
             }
         }
+        .onAppear {
+            if expense == nil {
+                currencyCode = store.homeCurrencyCode
+            }
+        }
+    }
+
+    private var expenseCategoryChips: some View {
+        VStack(alignment: .leading, spacing: BudgetPalSpacing.sm) {
+            Label("Category", systemImage: "tag.fill")
+                .font(.budgetPalMetadata.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: BudgetPalSpacing.sm) {
+                    ForEach(categories) { category in
+                        ChoiceChip(
+                            title: category.name,
+                            systemImage: category.iconSystemName ?? "tag.fill",
+                            value: category.id,
+                            selection: $categoryID,
+                            color: (category.colorToken ?? .blue).budgetPalColor
+                        )
+                    }
+                }
+            }
+        }
+        .padding(BudgetPalSpacing.md)
+        .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var selectedCategory: BudgetCategory? {
+        categories.first { $0.id == categoryID }
+    }
+
+    private var selectedCategoryColor: Color {
+        (selectedCategory?.colorToken ?? .blue).budgetPalColor
+    }
+
+    private var categorySpendingInsight: String {
+        guard let selectedCategory else {
+            return "Pick a category so this expense is easy to scan later."
+        }
+        let homeCurrency = currencyCode.uppercased()
+        let total = store.state.expenses
+            .filter { $0.categoryID == selectedCategory.id && store.state.budgetPeriod.contains($0.spentAt) && $0.amount.currencyCode.uppercased() == homeCurrency }
+            .reduce(Decimal(0)) { $0 + $1.amount.amount }
+        if total > 0 {
+            return "You've spent \(store.money(Money(amount: total, currencyCode: homeCurrency))) on \(selectedCategory.name) this period."
+        }
+        return "This will start your \(selectedCategory.name) pattern for the period."
+    }
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        Decimal(string: amount).map { $0 > 0 } == true &&
+        categories.contains { $0.id == categoryID }
     }
 
     private func save() {
@@ -3423,31 +3862,136 @@ private struct CategoryFormView: View {
     @EnvironmentObject private var store: BudgetPalStore
     @State private var name = ""
     @State private var kind: CategoryKind = .expense
+    @State private var iconSystemName = "tag.fill"
+    @State private var colorToken: CategoryColorToken = .blue
+
+    private let icons = [
+        "cart.fill", "bag.fill", "car.fill", "house.fill",
+        "bolt.fill", "fork.knife", "creditcard.fill", "heart.fill",
+        "gift.fill", "arrow.down.circle.fill", "tag.fill", "sparkles"
+    ]
 
     var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Name", text: $name)
-                Picker("Kind", selection: $kind) {
-                    Text("Income").tag(CategoryKind.income)
-                    Text("Bill").tag(CategoryKind.bill)
-                    Text("Expense").tag(CategoryKind.expense)
+        PremiumFormScaffold(
+            title: "Create a category",
+            subtitle: "Give your money a label that feels easy to recognize.",
+            iconName: iconSystemName,
+            accentColor: colorToken.budgetPalColor,
+            saveTitle: "Save Category",
+            saveEnabled: canSave,
+            save: save
+        ) {
+            BudgetPalCard(style: .secondary, tone: .info) {
+                HStack(spacing: BudgetPalSpacing.md) {
+                    ZStack {
+                        Circle()
+                            .fill(colorToken.budgetPalColor.opacity(0.16))
+                        Image(systemName: iconSystemName)
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(colorToken.budgetPalColor)
+                    }
+                    .frame(width: 56, height: 56)
+                    VStack(alignment: .leading, spacing: BudgetPalSpacing.xs) {
+                        Text(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "New Category" : name)
+                            .font(.title3.weight(.bold))
+                        Text("\(kind.rawValue.capitalized) Category")
+                            .font(.budgetPalMetadata)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
                 }
             }
-            .navigationTitle("Add Category")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        store.addCategory(name: name, kind: kind)
-                        dismiss()
+
+            PremiumFormSection {
+                PremiumTextField(title: "Name", placeholder: "Groceries, subscriptions, rent", systemImage: "text.alignleft", accentColor: colorToken.budgetPalColor, text: $name)
+
+                VStack(alignment: .leading, spacing: BudgetPalSpacing.sm) {
+                    Label("Kind", systemImage: "square.grid.2x2.fill")
+                        .font(.budgetPalMetadata.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: BudgetPalSpacing.sm) {
+                        ChoiceChip(title: "Expense", systemImage: "cart.fill", value: CategoryKind.expense, selection: $kind, color: CategoryColorToken.blue.budgetPalColor)
+                        ChoiceChip(title: "Bill", systemImage: "receipt.fill", value: CategoryKind.bill, selection: $kind, color: CategoryColorToken.orange.budgetPalColor)
+                        ChoiceChip(title: "Income", systemImage: "arrow.down.circle.fill", value: CategoryKind.income, selection: $kind, color: CategoryColorToken.green.budgetPalColor)
                     }
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(BudgetPalSpacing.md)
+                .background(.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+
+            PremiumFormSection("Icon") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: BudgetPalSpacing.sm), count: 4), spacing: BudgetPalSpacing.sm) {
+                    ForEach(icons, id: \.self) { icon in
+                        Button {
+                            iconSystemName = icon
+                        } label: {
+                            Image(systemName: icon)
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(iconSystemName == icon ? colorToken.budgetPalColor : .secondary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background((iconSystemName == icon ? colorToken.budgetPalColor.opacity(0.14) : Color.secondary.opacity(0.08)), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(BudgetPalPressButtonStyle())
+                    }
+                }
+            }
+
+            PremiumFormSection("Color") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: BudgetPalSpacing.sm), count: 4), spacing: BudgetPalSpacing.sm) {
+                    ForEach(CategoryColorToken.allCases, id: \.self) { token in
+                        Button {
+                            colorToken = token
+                        } label: {
+                            HStack(spacing: BudgetPalSpacing.xs) {
+                                Circle()
+                                    .fill(token.budgetPalColor)
+                                    .frame(width: 14, height: 14)
+                                Text(token.label)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(colorToken == token ? token.budgetPalColor : .secondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background((colorToken == token ? token.budgetPalColor.opacity(0.14) : Color.secondary.opacity(0.08)), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(BudgetPalPressButtonStyle())
+                    }
+                }
+            }
+
+            InsightStrip(message: "This category will appear as a soft chip across records and summaries.", systemImage: "sparkles", color: colorToken.budgetPalColor)
+        }
+        .onChange(of: kind) { _, newKind in
+            if name.isEmpty {
+                switch newKind {
+                case .income:
+                    iconSystemName = "arrow.down.circle.fill"
+                    colorToken = .green
+                case .bill:
+                    iconSystemName = "receipt.fill"
+                    colorToken = .orange
+                case .expense:
+                    iconSystemName = "cart.fill"
+                    colorToken = .blue
                 }
             }
         }
+    }
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func save() {
+        store.addCategory(
+            name: name,
+            kind: kind,
+            iconSystemName: iconSystemName,
+            colorToken: colorToken
+        )
+        dismiss()
     }
 }
 

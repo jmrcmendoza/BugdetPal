@@ -1095,9 +1095,19 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
-    func addCategory(name: String, kind: CategoryKind) {
+    func addCategory(
+        name: String,
+        kind: CategoryKind,
+        iconSystemName: String? = nil,
+        colorToken: CategoryColorToken? = nil
+    ) {
         do {
-            let category = try BudgetCategory(name: name, kind: kind)
+            let category = try BudgetCategory(
+                name: name,
+                kind: kind,
+                iconSystemName: iconSystemName,
+                colorToken: colorToken
+            )
             state.categories.append(category)
             try enqueueProfileUpsert(kind: .category, id: category.id.uuidString, payload: category)
             save()

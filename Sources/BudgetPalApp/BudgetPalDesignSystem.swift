@@ -1,3 +1,4 @@
+import BudgetPalCore
 import SwiftUI
 
 enum BudgetPalSpacing {
@@ -503,6 +504,105 @@ struct BudgetPalPressButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78), value: configuration.isPressed)
+    }
+}
+
+extension CategoryColorToken {
+    var budgetPalColor: Color {
+        switch self {
+        case .green:
+            return Color(red: 0.24, green: 0.74, blue: 0.44)
+        case .blue:
+            return Color(red: 0.18, green: 0.56, blue: 0.92)
+        case .purple:
+            return Color(red: 0.62, green: 0.43, blue: 0.92)
+        case .orange:
+            return Color(red: 0.92, green: 0.55, blue: 0.22)
+        case .yellow:
+            return Color(red: 0.88, green: 0.70, blue: 0.20)
+        case .teal:
+            return BudgetPalBrand.teal
+        case .pink:
+            return Color(red: 0.90, green: 0.38, blue: 0.62)
+        case .gray:
+            return .secondary
+        }
+    }
+
+    var label: String {
+        rawValue.capitalized
+    }
+}
+
+struct BudgetPalCategoryIcon: View {
+    var category: BudgetCategory?
+    var fallbackKind: CategoryKind
+    var size: CGFloat = 36
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(color.opacity(0.14))
+            Image(systemName: iconName)
+                .font(.system(size: size * 0.4, weight: .semibold))
+                .foregroundStyle(color)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    private var iconName: String {
+        category?.iconSystemName ?? fallbackIcon
+    }
+
+    private var color: Color {
+        (category?.colorToken ?? fallbackColor).budgetPalColor
+    }
+
+    private var fallbackColor: CategoryColorToken {
+        switch fallbackKind {
+        case .income:
+            return .green
+        case .bill:
+            return .orange
+        case .expense:
+            return .blue
+        }
+    }
+
+    private var fallbackIcon: String {
+        switch fallbackKind {
+        case .income:
+            return "arrow.down.circle.fill"
+        case .bill:
+            return "calendar.badge.clock"
+        case .expense:
+            return "cart.fill"
+        }
+    }
+}
+
+struct BudgetPalBottomCTA: View {
+    var title: String
+    var systemImage: String
+    var isEnabled: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(isEnabled ? BudgetPalBrand.authGradient : LinearGradient(colors: [.secondary.opacity(0.28)], startPoint: .leading, endPoint: .trailing))
+                )
+                .shadow(color: isEnabled ? BudgetPalBrand.teal.opacity(0.24) : .clear, radius: 14, y: 8)
+        }
+        .buttonStyle(BudgetPalPressButtonStyle())
+        .disabled(!isEnabled)
     }
 }
 

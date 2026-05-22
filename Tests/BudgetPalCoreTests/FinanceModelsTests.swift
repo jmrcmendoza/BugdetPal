@@ -116,6 +116,46 @@ final class FinanceModelsTests: XCTestCase {
         XCTAssertEqual(decoded, bill)
     }
 
+    func testCategoryPresentationMetadataRoundTripsAndDecodesLegacyJSON() throws {
+        let category = try BudgetCategory(
+            id: UUID(uuidString: "00000000-0000-0000-0000-00000000c777")!,
+            name: "Subscriptions",
+            kind: .expense,
+            iconSystemName: "sparkles",
+            colorToken: .purple
+        )
+        let data = try JSONEncoder().encode(category)
+        let decoded = try JSONDecoder().decode(BudgetCategory.self, from: data)
+
+        XCTAssertEqual(decoded.iconSystemName, "sparkles")
+        XCTAssertEqual(decoded.colorToken, .purple)
+
+        let legacyJSON = """
+        {
+          "id": "00000000-0000-0000-0000-00000000c778",
+          "name": "Legacy Food",
+          "kind": "expense"
+        }
+        """
+
+        let legacy = try JSONDecoder().decode(BudgetCategory.self, from: Data(legacyJSON.utf8))
+
+        XCTAssertEqual(legacy.name, "Legacy Food")
+        XCTAssertNil(legacy.iconSystemName)
+        XCTAssertNil(legacy.colorToken)
+    }
+
+    func testDefaultCategoriesIncludePresentationMetadata() throws {
+        let categories = try DefaultBudgetCategories.all()
+        let groceries = try XCTUnwrap(categories.first { $0.name == "Groceries" })
+        let income = try XCTUnwrap(categories.first { $0.kind == .income })
+
+        XCTAssertEqual(groceries.iconSystemName, "cart.fill")
+        XCTAssertEqual(groceries.colorToken, .green)
+        XCTAssertEqual(income.iconSystemName, "arrow.down.circle.fill")
+        XCTAssertEqual(income.colorToken, .green)
+    }
+
     func testDecodesLegacyBillWithoutAmountTypeAsFixed() throws {
         let json = """
         {
