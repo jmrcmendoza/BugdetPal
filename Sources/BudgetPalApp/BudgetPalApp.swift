@@ -371,15 +371,12 @@ private struct FooterListSpacer: View {
 
 private struct AccountSetupView: View {
     @EnvironmentObject private var store: BudgetPalStore
-    private enum Mode: String, CaseIterable, Identifiable {
-        case createProfile = "Create Profile"
-        case signIn = "Sign In"
-        case localOnly = "Local Only"
-
-        var id: String { rawValue }
+    private enum Mode {
+        case createProfile
+        case signIn
     }
 
-    @State private var mode: Mode = .createProfile
+    @State private var mode: Mode = .signIn
     @State private var email = ""
     @State private var password = ""
     @State private var confirmPassword = ""
@@ -387,63 +384,302 @@ private struct AccountSetupView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Profile") {
-                    Picker("Mode", selection: $mode) {
-                        ForEach(Mode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
+            GeometryReader { proxy in
+                let isWide = proxy.size.width >= 760
+                ScrollView {
+                    VStack(spacing: BudgetPalSpacing.lg) {
+                        if isWide {
+                            HStack(alignment: .top, spacing: BudgetPalSpacing.lg) {
+                                authPanel
+                                    .frame(maxWidth: 460)
+                                trustPanel
+                                    .frame(maxWidth: 360)
+                            }
+                            .frame(maxWidth: 920)
+                        } else {
+                            VStack(spacing: BudgetPalSpacing.lg) {
+                                authPanel
+                                trustPanel
+                            }
+                            .frame(maxWidth: 520)
                         }
+
+                        trustStrip
                     }
-                    .pickerStyle(.segmented)
-                    if mode != .localOnly {
-                        TextField("Email", text: $email)
-                            .autocorrectionDisabled()
-                    }
-                    SecureField(mode == .signIn ? "Password" : "Password", text: $password)
-                    if mode != .signIn {
-                        SecureField("Confirm Password", text: $confirmPassword)
-                    }
+                    .padding(.horizontal, isWide ? BudgetPalSpacing.xl : BudgetPalSpacing.md)
+                    .padding(.vertical, BudgetPalSpacing.xl)
+                    .frame(maxWidth: .infinity)
                 }
-                Section("Home Currency") {
-                    Picker("Currency", selection: $homeCurrency) {
-                        ForEach(SupportedCurrency.allCases) { currency in
-                            Text("\(currency.rawValue) - \(currency.displayName)").tag(currency)
-                        }
-                    }
-                }
-                if let lastError = store.lastError {
-                    Text(lastError)
-                        .foregroundStyle(.red)
-                }
-            }
-            .navigationTitle("Create Account")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(actionTitle) {
-                        submit()
-                    }
-                    .disabled(!canCreate)
-                }
+                .background(authBackground.ignoresSafeArea())
             }
         }
     }
 
+    private var authPanel: some View {
+        VStack(alignment: .leading, spacing: BudgetPalSpacing.lg) {
+            brandHeader
+
+            VStack(alignment: .leading, spacing: BudgetPalSpacing.md) {
+                Text("Smart budgeting that helps you spend ")
+                    .font(.system(size: 34, weight: .bold, design: .rounded)) +
+                    Text("safely.")
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .foregroundStyle(BudgetPalBrand.teal)
+                Text("Track bills, expenses, and cash inflows.\nKnow what's safe to spend.")
+                    .font(.budgetPalBody)
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(4)
+            }
+
+            privacyPill
+            authForm
+        }
+        .padding(BudgetPalSpacing.lg)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 24, y: 12)
+    }
+
+    private var brandHeader: some View {
+        HStack(spacing: BudgetPalSpacing.md) {
+            BudgetPalLogoMark(size: 46)
+            Text("BudgetPal")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(.primary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var privacyPill: some View {
+        HStack(spacing: BudgetPalSpacing.md) {
+            Image(systemName: "lock.shield.fill")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(BudgetPalBrand.teal)
+                .frame(width: 32)
+            VStack(alignment: .leading, spacing: BudgetPalSpacing.xs) {
+                Text("Your data stays private and secure.")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text("We never sell your data.")
+                    .font(.budgetPalMetadata)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(BudgetPalSpacing.md)
+        .background(BudgetPalBrand.mint.opacity(0.28), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var authForm: some View {
+        VStack(alignment: .leading, spacing: BudgetPalSpacing.md) {
+            Text(mode == .signIn ? "Sign In" : "Create Profile")
+                .font(.title3.weight(.bold))
+
+            BudgetPalAuthTextField(title: "Email address", systemImage: "envelope", text: $email)
+            BudgetPalAuthTextField(title: "Password", systemImage: "lock", text: $password, isSecure: true)
+
+            if mode == .createProfile {
+                BudgetPalAuthTextField(title: "Confirm password", systemImage: "lock.rotation", text: $confirmPassword, isSecure: true)
+                Picker("Home Currency", selection: $homeCurrency) {
+                    ForEach(SupportedCurrency.allCases) { currency in
+                        Text("\(currency.rawValue) - \(currency.displayName)").tag(currency)
+                    }
+                }
+                .pickerStyle(.menu)
+                .padding(.horizontal, BudgetPalSpacing.md)
+                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(.secondary.opacity(0.18), lineWidth: 1)
+                }
+            } else {
+                HStack {
+                    Spacer()
+                    Button("Forgot password?") {}
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(BudgetPalBrand.teal)
+                        .disabled(true)
+                        .accessibilityHint("Coming soon")
+                }
+            }
+
+            if let lastError = store.lastError {
+                BudgetPalEmptyState(title: lastError, tone: .risk)
+            }
+
+            BudgetPalAuthPrimaryButton(title: actionTitle, isEnabled: canCreate) {
+                submit()
+            }
+
+            dividerLabel
+
+            Button {
+            } label: {
+                Label("Sign in with Apple", systemImage: "apple.logo")
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(.secondary.opacity(0.18), lineWidth: 1)
+                    }
+            }
+            .disabled(true)
+            .accessibilityHint("Coming soon")
+
+            modeSwitch
+
+            Text("By continuing, you agree to our Terms of Service and Privacy Policy.")
+                .font(.budgetPalMetadata)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var dividerLabel: some View {
+        HStack(spacing: BudgetPalSpacing.md) {
+            Rectangle()
+                .fill(.secondary.opacity(0.18))
+                .frame(height: 1)
+            Text("or")
+                .font(.budgetPalMetadata)
+                .foregroundStyle(.secondary)
+            Rectangle()
+                .fill(.secondary.opacity(0.18))
+                .frame(height: 1)
+        }
+        .padding(.vertical, BudgetPalSpacing.xs)
+    }
+
+    private var modeSwitch: some View {
+        HStack(spacing: BudgetPalSpacing.sm) {
+            Spacer()
+            Text(mode == .signIn ? "Don't have a profile?" : "Already have a profile?")
+                .font(.budgetPalMetadata)
+                .foregroundStyle(.secondary)
+            Button(mode == .signIn ? "Create one" : "Sign in") {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    mode = mode == .signIn ? .createProfile : .signIn
+                }
+            }
+            .font(.budgetPalMetadata.weight(.semibold))
+            .foregroundStyle(BudgetPalBrand.teal)
+            Spacer()
+        }
+    }
+
+    private var trustPanel: some View {
+        VStack(spacing: BudgetPalSpacing.lg) {
+            BudgetPalCard(style: .primary, tone: .info) {
+                VStack(alignment: .leading, spacing: BudgetPalSpacing.lg) {
+                    ZStack {
+                        Circle()
+                            .stroke(BudgetPalBrand.teal.opacity(0.22), lineWidth: 1)
+                            .frame(width: 190, height: 190)
+                        Circle()
+                            .fill(BudgetPalBrand.mint.opacity(0.34))
+                            .frame(width: 132, height: 132)
+                        Image(systemName: "lock.shield.fill")
+                            .font(.system(size: 70, weight: .semibold))
+                            .foregroundStyle(BudgetPalBrand.authGradient)
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.title.weight(.bold))
+                            .foregroundStyle(BudgetPalBrand.teal)
+                            .offset(x: 70, y: 54)
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    VStack(alignment: .leading, spacing: BudgetPalSpacing.sm) {
+                        Text("Privacy first, always.")
+                            .font(.title3.weight(.bold))
+                        Text("BudgetPal is built with privacy at its core. Your data stays on your device unless you choose to sync.")
+                            .font(.budgetPalBody)
+                            .foregroundStyle(.secondary)
+                            .lineSpacing(4)
+                    }
+
+                    BudgetPalAuthFeatureRow(title: "You're in control", subtitle: "No cloud by default. Profiles sync only when you choose.", systemImage: "iphone")
+                    BudgetPalAuthFeatureRow(title: "Secure & private", subtitle: "Profile sync is designed around trusted budget records.", systemImage: "shield.lefthalf.filled")
+                    BudgetPalAuthFeatureRow(title: "Sync when you want", subtitle: "Use profiles to keep your budget available across devices.", systemImage: "icloud")
+                }
+            }
+
+            BudgetPalCard(style: .primary, tone: .healthy) {
+                BudgetPalAuthFeatureRow(
+                    title: "AI insights (optional)",
+                    subtitle: "Get smart suggestions to help you save more and stress less.",
+                    systemImage: "sparkles"
+                )
+            }
+        }
+    }
+
+    private var trustStrip: some View {
+        BudgetPalCard(style: .secondary, tone: .info) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: BudgetPalSpacing.lg) {
+                    trustStripTitle
+                    Spacer()
+                    trustMiniItem("Private", "lock.fill")
+                    trustMiniItem("Secure", "shield.fill")
+                    trustMiniItem("Yours", "person.crop.circle.fill")
+                }
+                VStack(alignment: .leading, spacing: BudgetPalSpacing.md) {
+                    trustStripTitle
+                    HStack {
+                        trustMiniItem("Private", "lock.fill")
+                        trustMiniItem("Secure", "shield.fill")
+                        trustMiniItem("Yours", "person.crop.circle.fill")
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: 920)
+    }
+
+    private var trustStripTitle: some View {
+        HStack(spacing: BudgetPalSpacing.md) {
+            Image(systemName: "shield.lefthalf.filled")
+                .font(.largeTitle.weight(.semibold))
+                .foregroundStyle(BudgetPalBrand.authGradient)
+            VStack(alignment: .leading, spacing: BudgetPalSpacing.xs) {
+                Text("Local-first. Private. Secure.")
+                    .font(.headline.weight(.semibold))
+                Text("Your budget. Your data. Your rules.")
+                    .font(.budgetPalMetadata)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func trustMiniItem(_ title: String, _ systemImage: String) -> some View {
+        VStack(spacing: BudgetPalSpacing.xs) {
+            Image(systemName: systemImage)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(BudgetPalBrand.teal)
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(BudgetPalBrand.teal)
+        }
+        .frame(minWidth: 58)
+    }
+
     private var canCreate: Bool {
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         switch mode {
         case .createProfile:
-            return !email.isEmpty && !password.isEmpty && password == confirmPassword
+            return !trimmedEmail.isEmpty && !password.isEmpty && password == confirmPassword
         case .signIn:
-            return !email.isEmpty && !password.isEmpty
-        case .localOnly:
-            return !password.isEmpty && password == confirmPassword
+            return !trimmedEmail.isEmpty && !password.isEmpty
         }
     }
 
     private var actionTitle: String {
         switch mode {
-        case .createProfile: return "Create"
+        case .createProfile: return "Create Profile"
         case .signIn: return "Sign In"
-        case .localOnly: return "Create"
         }
     }
 
@@ -452,10 +688,16 @@ private struct AccountSetupView: View {
         case .createProfile:
             Task { await store.createAccountProfile(email: email, password: password, homeCurrency: homeCurrency) }
         case .signIn:
-            Task { await store.signInAccountProfile(email: email, password: password, homeCurrency: homeCurrency) }
-        case .localOnly:
-            store.createLocalAccount(password: password, homeCurrency: homeCurrency)
+            Task { await store.signInAccountProfile(email: email, password: password) }
         }
+    }
+
+    private var authBackground: Color {
+        #if os(iOS)
+        Color(.systemGroupedBackground)
+        #else
+        Color.secondary.opacity(0.08)
+        #endif
     }
 }
 

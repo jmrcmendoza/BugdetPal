@@ -8,6 +8,18 @@ enum BudgetPalSpacing {
     static let xl: CGFloat = 32
 }
 
+enum BudgetPalBrand {
+    static let blue = Color(red: 0.06, green: 0.42, blue: 0.78)
+    static let teal = Color(red: 0.00, green: 0.66, blue: 0.53)
+    static let mint = Color(red: 0.72, green: 0.94, blue: 0.86)
+    static let ink = Color(red: 0.02, green: 0.10, blue: 0.14)
+    static let authGradient = LinearGradient(
+        colors: [blue, teal],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
+}
+
 enum BudgetPalTone: Equatable {
     case healthy
     case warning
@@ -43,6 +55,121 @@ enum BudgetPalTone: Equatable {
         case .info:
             return "info.circle.fill"
         }
+    }
+}
+
+struct BudgetPalLogoMark: View {
+    var size: CGFloat = 44
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: size * 0.23, style: .continuous)
+                .fill(BudgetPalBrand.mint.opacity(0.82))
+                .frame(width: size * 0.54, height: size * 0.72)
+                .offset(x: 0, y: size * 0.18)
+            RoundedRectangle(cornerRadius: size * 0.23, style: .continuous)
+                .fill(BudgetPalBrand.authGradient)
+                .frame(width: size * 0.66, height: size * 0.82)
+                .offset(x: size * 0.18, y: size * 0.04)
+                .overlay(alignment: .topTrailing) {
+                    RoundedRectangle(cornerRadius: size * 0.12, style: .continuous)
+                        .fill(.white)
+                        .frame(width: size * 0.25, height: size * 0.27)
+                        .padding(.top, size * 0.18)
+                        .padding(.trailing, size * 0.15)
+                }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+struct BudgetPalAuthTextField: View {
+    var title: String
+    var systemImage: String
+    @Binding var text: String
+    var isSecure: Bool = false
+
+    var body: some View {
+        HStack(spacing: BudgetPalSpacing.md) {
+            Image(systemName: systemImage)
+                .font(.body.weight(.medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 24)
+            if isSecure {
+                SecureField(title, text: $text)
+                    .textContentType(.password)
+            } else {
+                TextField(title, text: $text)
+                    .textContentType(.emailAddress)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+                    #endif
+            }
+        }
+        .font(.body)
+        .padding(.horizontal, BudgetPalSpacing.md)
+        .frame(minHeight: 58)
+        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(.secondary.opacity(0.18), lineWidth: 1)
+        }
+    }
+}
+
+struct BudgetPalAuthFeatureRow: View {
+    var title: String
+    var subtitle: String
+    var systemImage: String
+    var compact: Bool = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: BudgetPalSpacing.md) {
+            ZStack {
+                Circle()
+                    .fill(BudgetPalBrand.mint.opacity(0.45))
+                Image(systemName: systemImage)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(BudgetPalBrand.teal)
+            }
+            .frame(width: compact ? 38 : 50, height: compact ? 38 : 50)
+
+            VStack(alignment: .leading, spacing: BudgetPalSpacing.xs) {
+                Text(title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(subtitle)
+                    .font(compact ? .budgetPalMetadata : .budgetPalBody)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct BudgetPalAuthPrimaryButton: View {
+    var title: String
+    var isEnabled: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 58)
+                .background {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(isEnabled ? BudgetPalBrand.authGradient : LinearGradient(colors: [.secondary.opacity(0.25)], startPoint: .leading, endPoint: .trailing))
+                }
+                .shadow(color: isEnabled ? BudgetPalBrand.teal.opacity(0.25) : .clear, radius: 14, y: 8)
+        }
+        .buttonStyle(BudgetPalPressButtonStyle())
+        .disabled(!isEnabled)
     }
 }
 
