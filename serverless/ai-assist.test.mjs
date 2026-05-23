@@ -53,6 +53,7 @@ test("ai-assist drafts records with strict schema", async () => {
 
   globalThis.fetch = async (_url, init) => {
     const request = JSON.parse(init.body);
+    assert.equal(request.model, process.env.OPENAI_DEFAULT_MODEL || "gpt-5-mini");
     assert.equal(request.text.format.name, "budgetpal_recordDraft");
     assert.equal(request.text.format.strict, true);
     assert.equal(request.text.format.schema.properties.kind.enum.includes("expense"), true);

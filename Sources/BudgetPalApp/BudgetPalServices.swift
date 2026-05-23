@@ -28,6 +28,7 @@ enum BudgetPalServiceError: Error, Equatable {
 
 protocol LocalCredentialStore: Sendable {
     func savePassword(_ password: String) throws
+    func hasPassword() throws -> Bool
     func validatePassword(_ password: String) throws -> Bool
     func deletePassword() throws
 }
@@ -139,6 +140,23 @@ struct KeychainLocalCredentialStore: LocalCredentialStore {
         }
         let record = try JSONDecoder().decode(CredentialRecord.self, from: data)
         return Self.hash(password: password, salt: record.salt) == record.passwordHash
+    }
+
+    func hasPassword() throws -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        if status == errSecItemNotFound {
+            return false
+        }
+        guard status == errSecSuccess else {
+            throw BudgetPalServiceError.keychainReadFailed(status)
+        }
+        return true
     }
 
     func deletePassword() throws {
@@ -461,11 +479,27 @@ struct SupabaseProfileSyncService: ProfileSyncService {
         guard !anonKey.contains("replace-with") else {
             throw BudgetPalServiceError.missingSupabaseConfiguration
         }
-        var request = URLRequest(url: supabaseURL.appendingPathComponent(path))
+        var request = URLRequest(url: endpointURL(path: path))
         request.setValue(anonKey, forHTTPHeaderField: "apikey")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return request
+    }
+
+    private func endpointURL(path: String) -> URL {
+        guard !path.isEmpty else { return supabaseURL }
+
+        let parts = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let pathPart = parts.first.map(String.init) ?? ""
+        var url = supabaseURL
+        for component in pathPart.split(separator: "/", omittingEmptySubsequences: true) {
+            url.appendPathComponent(String(component))
+        }
+
+        guard parts.count == 2 else { return url }
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.query = String(parts[1])
+        return components?.url ?? url
     }
 
     private func authorizedRequest(path: String, token: String) throws -> URLRequest {
@@ -1126,16 +1160,12 @@ struct DeterministicEmailSyncPipeline: EmailSyncService {
                     )
                     if isMarketplacePurchaseEmail(envelope) {
                         skippedNonBill += 1
-                        aiFallbackEnvelopes.append(envelope)
-                    } else if isReviewableDeterministicBill(deterministic) {
-                        proposals.append(deterministic)
                     } else if deterministic.kind != .bill {
                         skippedNonBill += 1
-                        aiFallbackEnvelopes.append(envelope)
                     } else if deterministic.amount == nil || deterministic.dueDate == nil {
                         skippedMissingAmount += 1
-                        aiFallbackEnvelopes.append(envelope)
                     }
+                    aiFallbackEnvelopes.append(envelope)
                 }
             case .ignored:
                 ignoredCandidates += 1
@@ -1152,20 +1182,6 @@ struct DeterministicEmailSyncPipeline: EmailSyncService {
             proposals: proposals,
             aiFallbackEnvelopes: aiFallbackEnvelopes
         )
-    }
-
-    private func isReviewableBill(_ proposal: ProposedFinancialRecord) -> Bool {
-        proposal.kind == .bill && proposal.amount != nil
-    }
-
-    private func isReviewableDeterministicBill(_ proposal: ProposedFinancialRecord) -> Bool {
-        guard isReviewableBill(proposal) else { return false }
-        if proposal.dueDate != nil {
-            return true
-        }
-        return proposal.billAmountType == .variableEstimate &&
-            proposal.billSpendingTreatment == .expensesTrackedSeparately &&
-            proposal.confidence.reasons.contains("credit-card-statement")
     }
 
     private func isReviewableRecord(_ proposal: ProposedFinancialRecord) -> Bool {

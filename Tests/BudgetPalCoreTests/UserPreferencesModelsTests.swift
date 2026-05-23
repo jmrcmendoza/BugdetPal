@@ -67,7 +67,7 @@ final class UserPreferencesModelsTests: XCTestCase {
         XCTAssertEqual(proposal.parserIdentifier, "openai-assisted-email-parser-v1")
         XCTAssertFalse(proposal.isTrustedFinancialState)
         XCTAssertEqual(ProposedRecordReviewQueue.attentionFlags(for: proposal), [])
-        XCTAssertEqual(OpenAIEmailParsingConfiguration().defaultModel, "gpt-5.4-mini")
+        XCTAssertEqual(OpenAIEmailParsingConfiguration().defaultModel, "gpt-5-mini")
     }
 
     func testRejectsInvalidPreferenceValues() {

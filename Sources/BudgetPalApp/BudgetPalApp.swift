@@ -132,7 +132,7 @@ private struct RootView: View {
             showingQuickActions = false
         }
         #if os(iOS)
-        .presentationDetents([.height(360), .medium])
+        .presentationDetents([.height(430), .medium])
         .presentationDragIndicator(.visible)
         #endif
     }
@@ -278,11 +278,15 @@ private struct QuickActionSheet: View {
             VStack(alignment: .leading, spacing: BudgetPalSpacing.md) {
                 Text("Add a record")
                     .font(.title2.weight(.bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("Choose what you want to add to this budget period.")
                     .font(.budgetPalBody)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                VStack(spacing: BudgetPalSpacing.sm) {
+                VStack(spacing: BudgetPalSpacing.md) {
                     quickActionRow(
                         title: "Add Expense",
                         subtitle: "Track day-to-day spending.",
@@ -338,9 +342,13 @@ private struct QuickActionSheet: View {
                     VStack(alignment: .leading, spacing: BudgetPalSpacing.xs) {
                         Text(title)
                             .font(.body.weight(.semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(subtitle)
                             .font(.budgetPalMetadata)
                             .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -1515,15 +1523,17 @@ private struct RecordsView: View {
             .navigationTitle("Records")
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedSegment)
             .sheet(item: $sheet) { sheet in
-                switch sheet {
-                case let .income(record):
-                    IncomeFormView(income: record)
-                case let .bill(record):
-                    BillFormView(bill: record)
-                case let .expense(record):
-                    ExpenseFormView(expense: record, categories: store.expenseCategories)
-                case .category:
-                    CategoryFormView()
+                Group {
+                    switch sheet {
+                    case let .income(record):
+                        IncomeFormView(income: record)
+                    case let .bill(record):
+                        BillFormView(bill: record)
+                    case let .expense(record):
+                        ExpenseFormView(expense: record, categories: store.expenseCategories)
+                    case .category:
+                        CategoryFormView()
+                    }
                 }
                 #if os(iOS)
                 .presentationDetents([.large])
@@ -2145,6 +2155,7 @@ private struct SettingsView: View {
 
     private enum AdvancedSettingsAction: Identifiable {
         case disconnectGmail
+        case signOutProfile
         case signOutAIBeta
         case deleteProfileAndLocalData
         case deleteLocalData
@@ -2152,6 +2163,7 @@ private struct SettingsView: View {
         var id: String {
             switch self {
             case .disconnectGmail: return "disconnect-gmail"
+            case .signOutProfile: return "sign-out-profile"
             case .signOutAIBeta: return "sign-out-ai-beta"
             case .deleteProfileAndLocalData: return "delete-profile-local"
             case .deleteLocalData: return "delete-local"
@@ -2162,6 +2174,8 @@ private struct SettingsView: View {
             switch self {
             case .disconnectGmail:
                 return "Disconnect Gmail?"
+            case .signOutProfile:
+                return "Sign out of BudgetPal Profile?"
             case .signOutAIBeta:
                 return "Sign out of AI beta?"
             case .deleteProfileAndLocalData:
@@ -2175,6 +2189,8 @@ private struct SettingsView: View {
             switch self {
             case .disconnectGmail:
                 return "BudgetPal will stop future Gmail scans and remove stored token state. Confirmed budget records stay until you delete them."
+            case .signOutProfile:
+                return "BudgetPal will remove this device's profile session and stop sync until you sign in again. Local budget records stay on this device."
             case .signOutAIBeta:
                 return "AI assistance will be disabled until you sign in again."
             case .deleteProfileAndLocalData:
@@ -2188,6 +2204,8 @@ private struct SettingsView: View {
             switch self {
             case .disconnectGmail:
                 return "Disconnect Gmail"
+            case .signOutProfile:
+                return "Sign Out of Profile"
             case .signOutAIBeta:
                 return "Sign Out"
             case .deleteProfileAndLocalData:
@@ -2258,8 +2276,8 @@ private struct SettingsView: View {
                         Button("Sync Now") {
                             Task { await store.syncProfileNow() }
                         }
-                        Button("Sign Out") {
-                            Task { await store.signOutAccountProfile() }
+                        Button("Sign Out of Profile", role: .destructive) {
+                            advancedAction = .signOutProfile
                         }
                     } else {
                         BudgetPalEmptyState(
@@ -2325,6 +2343,20 @@ private struct SettingsView: View {
                             Task { await store.refreshAIBetaFeatureFlags() }
                         }
                         if !store.hasAIBetaAccess {
+                            #if DEBUG
+                            Button {
+                                Task { await store.completeLocalAIBetaSignInForDebug() }
+                            } label: {
+                                Label("Use Local AI Access", systemImage: "wand.and.sparkles")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background(BudgetPalBrand.teal, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            #endif
                             SignInWithAppleButton(.signIn) { request in
                                 store.beginAIBetaSignInRequest()
                                 request.requestedScopes = [.email]
@@ -2453,6 +2485,8 @@ private struct SettingsView: View {
         switch action {
         case .disconnectGmail:
             store.disconnectGmail()
+        case .signOutProfile:
+            Task { await store.signOutAccountProfile() }
         case .signOutAIBeta:
             store.signOutAIBeta()
         case .deleteProfileAndLocalData:

@@ -643,8 +643,8 @@ public struct OpenAIEmailParsingConfiguration: Codable, Equatable, Sendable {
     public var endpointPath: String
 
     public init(
-        defaultModel: String = "gpt-5.4-mini",
-        fallbackModel: String = "gpt-5.4",
+        defaultModel: String = "gpt-5-mini",
+        fallbackModel: String = "gpt-5",
         endpointPath: String = "/parse-email"
     ) {
         self.defaultModel = defaultModel

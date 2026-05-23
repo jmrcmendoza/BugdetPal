@@ -50,7 +50,7 @@ test("parse-email calls Responses API and returns Swift-compatible JSON", async 
 
   globalThis.fetch = async (_url, init) => {
     const request = JSON.parse(init.body);
-    assert.equal(request.model, process.env.OPENAI_DEFAULT_MODEL || "gpt-5.4-mini");
+    assert.equal(request.model, process.env.OPENAI_DEFAULT_MODEL || "gpt-5-mini");
     assert.equal(request.text.format.type, "json_schema");
     assert.equal(request.text.format.strict, true);
 

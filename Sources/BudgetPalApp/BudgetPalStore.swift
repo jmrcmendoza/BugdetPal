@@ -695,6 +695,8 @@ final class BudgetPalStore: ObservableObject {
             if mode == .signUp {
                 try await pushProfileSnapshot(using: session)
                 state.pendingProfileSyncRecords.removeAll()
+            } else {
+                try await pushProfilePendingMutations(using: session)
             }
             state.accountProfile.syncStatus = .idle
             state.cloudSyncStatus = CloudSyncStatusSummary(state: .idle, lastSuccessfulSyncAt: state.accountProfile.lastSyncAt)
@@ -1511,14 +1513,29 @@ final class BudgetPalStore: ObservableObject {
 
     func syncSharedPatterns(countryCode: String = "PH") async {
         do {
-            state.approvedPatternCache = try await sharedPatternService.fetchApprovedPatterns(
+            let localPatterns = state.approvedPatternCache.filter { $0.approvalState == .local || $0.source == .local }
+            let sharedPatterns = try await sharedPatternService.fetchApprovedPatterns(
                 provider: .gmail,
                 countryCode: countryCode
             )
+            state.approvedPatternCache = mergedPatternCache(local: localPatterns, shared: sharedPatterns)
             save()
         } catch {
             lastError = "Could not sync shared parser patterns."
         }
+    }
+
+    private func mergedPatternCache(local: [ParserPattern], shared: [ParserPattern]) -> [ParserPattern] {
+        var merged = shared
+        for localPattern in local {
+            merged.removeAll { existing in
+                existing.match.provider == localPattern.match.provider &&
+                    existing.match.senderDomain == localPattern.match.senderDomain &&
+                    existing.extraction.recordKind == localPattern.extraction.recordKind
+            }
+            merged.append(localPattern)
+        }
+        return merged
     }
 
     func submitPatternContribution(_ submissionID: UUID) async {
@@ -1984,7 +2001,14 @@ final class BudgetPalStore: ObservableObject {
             lastError = "Could not sign out remotely."
         }
         try? profileSessionStore.deleteSession()
+        let hasLocalPassword = (try? credentialStore.hasPassword()) ?? false
         state.accountProfile = state.accountProfile.signedOutKeepingDevice()
+        state.cloudSyncStatus = CloudSyncStatusSummary(state: .notConfigured)
+        if hasLocalPassword {
+            state.localAccount.sessionExpiresAt = nil
+        } else {
+            state.localAccount = LocalAccountState(homeCurrencyCode: state.localAccount.homeCurrencyCode)
+        }
         state.preferences = (try? BudgetPreferences(
             cadence: state.preferences.cadence,
             currencyCode: state.preferences.currencyCode,

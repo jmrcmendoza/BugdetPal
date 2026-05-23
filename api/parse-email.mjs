@@ -101,8 +101,8 @@ export default async function handler(req, res) {
 
 async function parseWithOpenAI(payload) {
   const models = [
-    process.env.OPENAI_DEFAULT_MODEL || "gpt-5.4-mini",
-    process.env.OPENAI_FALLBACK_MODEL || "gpt-5.4"
+    process.env.OPENAI_DEFAULT_MODEL || "gpt-5-mini",
+    process.env.OPENAI_FALLBACK_MODEL || "gpt-5"
   ].filter((model, index, models) => model && models.indexOf(model) === index);
 
   let lastError;
@@ -178,7 +178,11 @@ async function callResponsesAPI(model, payload) {
   if (!outputText) {
     throw new Error("missing_structured_output");
   }
-  return JSON.parse(outputText);
+  try {
+    return JSON.parse(outputText);
+  } catch {
+    throw new Error("invalid_structured_output");
+  }
 }
 
 function extractOutputText(body) {
