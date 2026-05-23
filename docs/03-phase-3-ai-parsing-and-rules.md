@@ -4,7 +4,7 @@ Opt-in AI assistance for user-initiated drafts, category suggestions, recurrence
 
 ## Phase Status
 
-Status: AI assistance boundary implemented; Vercel deployment config added; live deployment pending
+Status: AI assistance boundary implemented; Supabase Edge Function deployment pending
 Last Updated: 2026-05-12
 Owner: AI/User
 
@@ -18,15 +18,15 @@ Deterministic parser rules should remain the accounting source of truth. AI can 
 
 ## Secret Handling
 
-OpenAI API keys must only be configured as deployment or local environment secrets for the serverless `/parse-email` endpoint. They must never be added to the iOS app bundle, Swift source, checked-in `.env` files, plist files, analytics payloads, support diagnostics, or CloudKit records. Local developers can copy `.env.example` to an ignored `.env` file and set `OPENAI_API_KEY` there when running the endpoint locally.
+OpenAI API keys must only be configured as Supabase Edge Function or local development secrets for the `/parse-email` and `/ai-assist` endpoints. They must never be added to the iOS app bundle, Swift source, checked-in `.env` files, plist files, analytics payloads, support diagnostics, or CloudKit records. Local developers can copy `.env.example` to an ignored `.env` file and set `OPENAI_API_KEY` there when running the local endpoint.
 
 Endpoint configuration:
 
 - Run contract tests with `npm run test:serverless`.
 - Run the local endpoint with `npm run dev:parse-email`; it listens at `http://localhost:8787/ai-assist` and `http://localhost:8787/parse-email` for compatibility, and reads `.env` via Node's `--env-file` support.
 - Debug app builds default AI assistance to `http://127.0.0.1:8787/ai-assist`.
-- Release app builds default AI assistance to `https://budgetpal.vercel.app/api/ai-assist`, unless overridden by the `BudgetPalAIParsingEndpointURL` Info.plist value.
-- In Vercel, set `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, and `OPENAI_FALLBACK_MODEL` in project environment settings before enabling production AI assistance.
+- Release app builds default AI assistance to `https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/ai-assist`, unless overridden by the `BudgetPalAIParsingEndpointURL` Info.plist value.
+- In Supabase, set `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, `OPENAI_FALLBACK_MODEL`, `AI_BETA_WHITELIST_JSON`, and `APPROVED_PATTERNS_JSON` before enabling production AI assistance.
 
 ## Pattern Learning
 
@@ -78,7 +78,7 @@ Phase 3 work should stay inside the `BudgetPalCore` parser/review boundary until
 - [x] Add AI-assisted draft and explanation paths
   - Context: Users may benefit from natural-language drafts, category suggestions, recurrence suggestions, and plain-language insight explanations.
   - Done when: User-initiated actions can call `/ai-assist` and return drafts/suggestions without saving financial state.
-  - Notes: Added `api/ai-assist.mjs`, local dev routing, Swift `HTTPAIAssistanceClient`, store methods, and form/insight entry points. Gmail sync no longer calls AI.
+  - Notes: Added `api/ai-assist.mjs`, Supabase `ai-assist` Edge Function, local dev routing, Swift `HTTPAIAssistanceClient`, store methods, and form/insight entry points.
 
 - [x] Validate AI output against deterministic rules
   - Context: AI output must not bypass field validation, duplicate checks, or trusted-state rules.

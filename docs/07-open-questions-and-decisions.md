@@ -140,13 +140,21 @@ Reason: Opening the Swift package in Xcode exposed package schemes, but Xcode re
 
 Impact: Developers should open `BudgetPal.xcodeproj` for Simulator testing, select the `BudgetPal` scheme, choose an iPhone Simulator such as `Velora iPhone 12 Pro`, and Run. Command-line verification succeeded with `xcodebuild -project BudgetPal.xcodeproj -scheme BudgetPal -destination 'platform=iOS Simulator,name=Velora iPhone 12 Pro' build`, followed by `simctl install` and `simctl launch`.
 
-### 2026-05-12 - Production AI parsing uses a Vercel serverless boundary
+### 2026-05-12 - Production AI parsing uses a server-side boundary
 
-Decision: BudgetPal's production OpenAI parsing endpoint uses Vercel serverless functions, with the iOS app calling a deployed `/api/parse-email` URL instead of embedding OpenAI credentials.
+Decision: BudgetPal's production OpenAI parsing endpoint uses server-side functions, with the iOS app calling a deployed endpoint instead of embedding OpenAI credentials.
 
 Reason: The OpenAI API key must remain server-side, while the app still needs a stable endpoint for consented AI-assisted parsing.
 
-Impact: Debug builds default to the local parser at `http://127.0.0.1:8787/parse-email`; release builds default to `https://budgetpal.vercel.app/api/parse-email`, with an Info.plist override available for a custom production domain. Vercel must be configured with `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, and `OPENAI_FALLBACK_MODEL`.
+Impact: This was originally implemented with Vercel serverless functions, then superseded by the 2026-05-23 Supabase Edge Function decision below.
+
+### 2026-05-23 - Production AI endpoints use Supabase Edge Functions
+
+Decision: BudgetPal's production AI assistance, watched-merchant AI email fallback, AI beta feature flags, and shared parser pattern endpoints use Supabase Edge Functions under `https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/...`.
+
+Reason: BudgetPal already uses Supabase for account profile sync and account deletion. Keeping OpenAI calls in Supabase removes the need for a separate Vercel deployment while preserving a server-side secret boundary.
+
+Impact: Debug builds still default to the local Node endpoint at `http://127.0.0.1:8787`; release builds default to Supabase Edge Function URLs. Supabase must be configured with `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, `OPENAI_FALLBACK_MODEL`, `AI_BETA_WHITELIST_JSON`, and `APPROVED_PATTERNS_JSON` before production AI is enabled.
 
 ## Open Questions
 
@@ -184,7 +192,7 @@ Impact: Debug builds default to the local parser at `http://127.0.0.1:8787/parse
 - Basic budgeting backup should use iCloud/CloudKit private database sync first, with no custom backend dependency.
 - Advanced budgeting intelligence should derive facts from trusted records and label budget/reminder/recurring-charge suggestions as proposals.
 - The initial Phase 1 local testing shell uses file-backed JSON persistence before a production iOS persistence framework is selected.
-- AI parsing runs through a backend service boundary, starting with Vercel serverless functions.
+- AI parsing runs through a backend service boundary, now implemented with Supabase Edge Functions for production.
 
 ## Integration Decisions To Revisit Later
 

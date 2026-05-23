@@ -4,14 +4,14 @@ import BudgetPalCore
 
 @MainActor
 final class BudgetPalStoreTests: XCTestCase {
-    func testAIParsingEndpointConfigurationUsesLocalDebugAndVercelReleaseURLs() {
+    func testAIParsingEndpointConfigurationUsesLocalDebugAndSupabaseReleaseURLs() {
         XCTAssertEqual(
             BudgetPalConfiguration.aiParsingEndpointURL(for: .debug),
             URL(string: "http://127.0.0.1:8787/parse-email")
         )
         XCTAssertEqual(
             BudgetPalConfiguration.aiParsingEndpointURL(for: .release),
-            URL(string: "https://budgetpal.vercel.app/api/parse-email")
+            URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/parse-email")
         )
         XCTAssertEqual(
             BudgetPalConfiguration.aiAssistanceEndpointURL(for: .debug),
@@ -19,7 +19,7 @@ final class BudgetPalStoreTests: XCTestCase {
         )
         XCTAssertEqual(
             BudgetPalConfiguration.aiAssistanceEndpointURL(for: .release),
-            URL(string: "https://budgetpal.vercel.app/api/ai-assist")
+            URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/ai-assist")
         )
         XCTAssertEqual(
             BudgetPalConfiguration.sharedPatternsBaseURL(for: .debug),
@@ -27,7 +27,11 @@ final class BudgetPalStoreTests: XCTestCase {
         )
         XCTAssertEqual(
             BudgetPalConfiguration.sharedPatternsBaseURL(for: .release),
-            URL(string: "https://budgetpal.vercel.app/api")
+            URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1")
+        )
+        XCTAssertEqual(
+            BudgetPalConfiguration.featureFlagsEndpointURL(for: .release),
+            URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/feature-flags")
         )
 
         let store = BudgetPalStore(

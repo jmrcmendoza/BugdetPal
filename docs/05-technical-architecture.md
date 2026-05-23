@@ -137,11 +137,11 @@ Offline behavior:
 
 Phase 1 should not require a backend.
 
-Potential later backend responsibilities:
+Backend responsibilities:
 
 - OAuth token exchange or secure token support if native-only handling is insufficient.
 - Provider sync orchestration if background limits require server assistance.
-- AI parsing boundary where server-side redaction, rate limiting, or model access is needed.
+- Supabase Edge Function AI boundary where server-side redaction, entitlement checks, and OpenAI model access are needed.
 - Account deletion and data deletion workflows if cloud storage is introduced.
 - Minimal analytics and crash reporting configuration.
 
