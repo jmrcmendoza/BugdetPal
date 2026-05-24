@@ -4,10 +4,10 @@ import BudgetPalCore
 
 @MainActor
 final class BudgetPalStoreTests: XCTestCase {
-    func testAIParsingEndpointConfigurationUsesLocalDebugAndSupabaseReleaseURLs() {
+    func testAIParsingEndpointConfigurationUsesSupabaseURLs() {
         XCTAssertEqual(
             BudgetPalConfiguration.aiParsingEndpointURL(for: .debug),
-            URL(string: "http://127.0.0.1:8787/parse-email")
+            URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/parse-email")
         )
         XCTAssertEqual(
             BudgetPalConfiguration.aiParsingEndpointURL(for: .release),
@@ -15,7 +15,7 @@ final class BudgetPalStoreTests: XCTestCase {
         )
         XCTAssertEqual(
             BudgetPalConfiguration.aiAssistanceEndpointURL(for: .debug),
-            URL(string: "http://127.0.0.1:8787/ai-assist")
+            URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/ai-assist")
         )
         XCTAssertEqual(
             BudgetPalConfiguration.aiAssistanceEndpointURL(for: .release),
@@ -23,11 +23,15 @@ final class BudgetPalStoreTests: XCTestCase {
         )
         XCTAssertEqual(
             BudgetPalConfiguration.sharedPatternsBaseURL(for: .debug),
-            URL(string: "http://127.0.0.1:8787")
+            URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1")
         )
         XCTAssertEqual(
             BudgetPalConfiguration.sharedPatternsBaseURL(for: .release),
             URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1")
+        )
+        XCTAssertEqual(
+            BudgetPalConfiguration.featureFlagsEndpointURL(for: .debug),
+            URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/feature-flags")
         )
         XCTAssertEqual(
             BudgetPalConfiguration.featureFlagsEndpointURL(for: .release),
@@ -609,6 +613,36 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertTrue(store.state.expenses.isEmpty)
     }
 
+    func testAIAssistanceIncludesProfileAccessTokenWhenSignedIntoProfile() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let aiClient = FakeAIAssistanceClient()
+        aiClient.recordDraft = AIRecordDraft(
+            kind: .expense,
+            name: "Coffee",
+            amount: Money(amount: 100, currencyCode: "PHP")
+        )
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiAssistanceClient: aiClient
+        )
+        store.load()
+
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+        grantAIBetaAccess(to: store)
+        store.setOpenAIAutomationsEnabled(true)
+        _ = await store.draftRecordFromText("coffee 100", preferredKind: .expense)
+
+        XCTAssertEqual(aiClient.recordDraftRequests.last?.profileAccessToken, "access")
+        XCTAssertNil(aiClient.recordDraftRequests.last?.identityToken)
+    }
+
     func testAIBetaSignInPersistsFeatureFlagsAndAllowsAIToggle() async throws {
         let featureClient = FakeAIBetaFeatureFlagClient(flags: AIBetaFeatureFlags(
             aiBetaEnabled: true,
@@ -637,7 +671,8 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertTrue(store.hasAIBetaAccess)
         XCTAssertTrue(store.state.aiParsingSettings.isEnabled)
         let requests = await featureClient.observedRequests()
-        XCTAssertEqual(requests, ["identity-token"])
+        XCTAssertEqual(requests.map(\.identityToken), ["identity-token"])
+        XCTAssertEqual(requests.map(\.profileAccessToken), [nil])
 
         let reloaded = BudgetPalStore(
             storageURL: url,
@@ -655,7 +690,100 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.state.aiBetaAccess.signInState.emailWasReturned)
     }
 
-    func testLocalAIBetaSignInEnablesDebugFlagsWithoutRemoteFeatureFlags() async throws {
+    func testAIBetaFeatureFlagsIncludeProfileAccessTokenWhenSignedIntoProfile() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let featureClient = FakeAIBetaFeatureFlagClient(flags: AIBetaFeatureFlags(
+            aiBetaEnabled: true,
+            aiParsingEnabled: true,
+            aiAssistEnabled: true,
+            reason: "enabled"
+        ))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiFeatureFlagClient: featureClient
+        )
+        store.load()
+
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+        await store.refreshAIBetaFeatureFlags()
+
+        let requests = await featureClient.observedRequests()
+        XCTAssertEqual(requests.last?.identityToken, nil)
+        XCTAssertEqual(requests.last?.profileAccessToken, "access")
+        XCTAssertTrue(store.hasAIBetaAccess)
+    }
+
+    func testAIBetaFeatureFlagsRefreshExpiredProfileSessionBeforeWhitelistCheck() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let featureClient = FakeAIBetaFeatureFlagClient(flags: AIBetaFeatureFlags(
+            aiBetaEnabled: true,
+            aiParsingEnabled: true,
+            aiAssistEnabled: true,
+            reason: "enabled"
+        ))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiFeatureFlagClient: featureClient
+        )
+        store.load()
+
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+        sessionStore.savedSession?.expiresAt = Date().addingTimeInterval(-60)
+        await store.setOpenAIAutomationsEnabledFromUserIntent(true)
+
+        XCTAssertTrue(store.hasAIBetaAccess)
+        XCTAssertTrue(store.state.aiParsingSettings.isEnabled)
+        XCTAssertEqual(sessionStore.savedSession?.accessToken, "access-refreshed")
+        let requests = await featureClient.observedRequests()
+        XCTAssertEqual(requests.last?.profileAccessToken, "access-refreshed")
+    }
+
+    func testOpenAIToggleIntentRefreshesProfileWhitelistAndEnablesAI() async throws {
+        let sessionStore = MemoryProfileSessionStore()
+        let profileService = FakeProfileSyncService()
+        let featureClient = FakeAIBetaFeatureFlagClient(flags: AIBetaFeatureFlags(
+            aiBetaEnabled: true,
+            aiParsingEnabled: true,
+            aiAssistEnabled: true,
+            reason: "enabled"
+        ))
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            profileSessionStore: sessionStore,
+            profileSyncService: profileService,
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiFeatureFlagClient: featureClient
+        )
+        store.load()
+
+        await store.createAccountProfile(email: "user@example.com", password: "private", homeCurrency: .php)
+        await store.setOpenAIAutomationsEnabledFromUserIntent(true)
+
+        XCTAssertTrue(store.hasAIBetaAccess)
+        XCTAssertTrue(store.state.aiParsingSettings.isEnabled)
+        XCTAssertEqual(store.state.aiParsingSettings.endpointURL, BudgetPalConfiguration.aiAssistanceEndpointURL)
+        let requests = await featureClient.observedRequests()
+        XCTAssertEqual(requests.last?.profileAccessToken, "access")
+    }
+
+    func testOpenAIToggleIntentKeepsAIDisabledWhenFeatureFlagsUnavailable() async throws {
         let featureClient = FakeAIBetaFeatureFlagClient(error: BudgetPalServiceError.invalidHTTPResponse)
         let store = BudgetPalStore(
             storageURL: temporaryURL(),
@@ -667,16 +795,33 @@ final class BudgetPalStoreTests: XCTestCase {
         )
         store.load()
 
-        await store.completeLocalAIBetaSignInForDebug()
+        await store.setOpenAIAutomationsEnabledFromUserIntent(true)
+
+        XCTAssertFalse(store.hasAIBetaAccess)
+        XCTAssertFalse(store.state.aiParsingSettings.isEnabled)
+        XCTAssertEqual(store.lastError, "Could not refresh AI beta access.")
+        let requests = await featureClient.observedRequests()
+        XCTAssertEqual(requests.count, 1)
+    }
+
+    func testOpenAIToggleIntentDisablesWithoutRefreshingFeatureFlags() async throws {
+        let featureClient = FakeAIBetaFeatureFlagClient(error: BudgetPalServiceError.invalidHTTPResponse)
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            aiFeatureFlagClient: featureClient
+        )
+        store.load()
+        grantAIBetaAccess(to: store)
         store.setOpenAIAutomationsEnabled(true)
 
+        await store.setOpenAIAutomationsEnabledFromUserIntent(false)
+
         XCTAssertTrue(store.hasAIBetaAccess)
-        XCTAssertTrue(store.state.aiBetaAccess.flags.aiParsingEnabled)
-        XCTAssertTrue(store.state.aiBetaAccess.flags.aiAssistEnabled)
-        XCTAssertEqual(store.state.aiBetaAccess.flags.reason, "local_debug")
-        XCTAssertEqual(store.aiBetaSignInStatusText, "Enabled")
-        XCTAssertTrue(store.state.aiParsingSettings.isEnabled)
-        XCTAssertNil(store.lastError)
+        XCTAssertFalse(store.state.aiParsingSettings.isEnabled)
         let requests = await featureClient.observedRequests()
         XCTAssertTrue(requests.isEmpty)
     }
@@ -2810,24 +2955,29 @@ private actor FakeSharedPatternService: SharedPatternService {
 }
 
 private actor FakeAIBetaFeatureFlagClient: AIBetaFeatureFlagClient {
+    struct Request: Equatable {
+        var identityToken: String?
+        var profileAccessToken: String?
+    }
+
     var flags: AIBetaFeatureFlags
     var error: Error?
-    private var requests: [String?] = []
+    private var requests: [Request] = []
 
     init(flags: AIBetaFeatureFlags = AIBetaFeatureFlags(), error: Error? = nil) {
         self.flags = flags
         self.error = error
     }
 
-    func fetchFeatureFlags(identityToken: String?) async throws -> AIBetaFeatureFlags {
-        requests.append(identityToken)
+    func fetchFeatureFlags(identityToken: String?, profileAccessToken: String?) async throws -> AIBetaFeatureFlags {
+        requests.append(Request(identityToken: identityToken, profileAccessToken: profileAccessToken))
         if let error {
             throw error
         }
         return flags
     }
 
-    func observedRequests() -> [String?] {
+    func observedRequests() -> [Request] {
         requests
     }
 }

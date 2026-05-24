@@ -298,9 +298,11 @@ public struct AIBetaAccessState: Codable, Equatable, Sendable {
 
 public struct AIBetaFeatureFlagRequest: Codable, Equatable, Sendable {
     public var identityToken: String?
+    public var profileAccessToken: String?
 
-    public init(identityToken: String?) {
+    public init(identityToken: String?, profileAccessToken: String? = nil) {
         self.identityToken = identityToken
+        self.profileAccessToken = profileAccessToken
     }
 }
 
@@ -318,6 +320,7 @@ public struct AIRecordDraftRequest: Codable, Equatable, Sendable {
     public var categoryNames: [String]
     public var createdAt: Date
     public var identityToken: String?
+    public var profileAccessToken: String?
 
     public init(
         text: String,
@@ -325,7 +328,8 @@ public struct AIRecordDraftRequest: Codable, Equatable, Sendable {
         currencyCode: String,
         categoryNames: [String] = [],
         createdAt: Date = Date(),
-        identityToken: String? = nil
+        identityToken: String? = nil,
+        profileAccessToken: String? = nil
     ) {
         self.text = text
         self.preferredKind = preferredKind
@@ -333,6 +337,7 @@ public struct AIRecordDraftRequest: Codable, Equatable, Sendable {
         self.categoryNames = categoryNames
         self.createdAt = createdAt
         self.identityToken = identityToken
+        self.profileAccessToken = profileAccessToken
     }
 }
 
@@ -375,12 +380,14 @@ public struct AICategorySuggestionRequest: Codable, Equatable, Sendable {
     public var amount: Money?
     public var categoryNames: [String]
     public var identityToken: String?
+    public var profileAccessToken: String?
 
-    public init(expenseName: String, amount: Money? = nil, categoryNames: [String], identityToken: String? = nil) {
+    public init(expenseName: String, amount: Money? = nil, categoryNames: [String], identityToken: String? = nil, profileAccessToken: String? = nil) {
         self.expenseName = expenseName
         self.amount = amount
         self.categoryNames = categoryNames
         self.identityToken = identityToken
+        self.profileAccessToken = profileAccessToken
     }
 }
 
@@ -415,10 +422,12 @@ public struct AITrustedRecordSummary: Codable, Equatable, Identifiable, Sendable
 public struct AIRecurringSuggestionRequest: Codable, Equatable, Sendable {
     public var records: [AITrustedRecordSummary]
     public var identityToken: String?
+    public var profileAccessToken: String?
 
-    public init(records: [AITrustedRecordSummary], identityToken: String? = nil) {
+    public init(records: [AITrustedRecordSummary], identityToken: String? = nil, profileAccessToken: String? = nil) {
         self.records = records
         self.identityToken = identityToken
+        self.profileAccessToken = profileAccessToken
     }
 }
 
@@ -441,6 +450,7 @@ public struct AIInsightSummaryRequest: Codable, Equatable, Sendable {
     public var calculationInputs: [String]
     public var sourceRecordNames: [String]
     public var identityToken: String?
+    public var profileAccessToken: String?
 
     public init(
         title: String,
@@ -448,7 +458,8 @@ public struct AIInsightSummaryRequest: Codable, Equatable, Sendable {
         explanation: String,
         calculationInputs: [String],
         sourceRecordNames: [String],
-        identityToken: String? = nil
+        identityToken: String? = nil,
+        profileAccessToken: String? = nil
     ) {
         self.title = title
         self.summary = summary
@@ -456,6 +467,7 @@ public struct AIInsightSummaryRequest: Codable, Equatable, Sendable {
         self.calculationInputs = calculationInputs
         self.sourceRecordNames = sourceRecordNames
         self.identityToken = identityToken
+        self.profileAccessToken = profileAccessToken
     }
 }
 
@@ -521,6 +533,7 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
     public var watchedMerchantContext: WatchedMerchantContext?
     public var createdAt: Date
     public var identityToken: String?
+    public var profileAccessToken: String?
 
     public init(
         source: EmailMessageSourceReference,
@@ -532,7 +545,8 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
         matchedBillContext: BillContext? = nil,
         watchedMerchantContext: WatchedMerchantContext? = nil,
         createdAt: Date = Date(),
-        identityToken: String? = nil
+        identityToken: String? = nil,
+        profileAccessToken: String? = nil
     ) {
         self.source = source
         self.senderDomain = senderDomain
@@ -544,6 +558,7 @@ public struct AIEmailParsingRequest: Codable, Equatable, Sendable {
         self.watchedMerchantContext = watchedMerchantContext
         self.createdAt = createdAt
         self.identityToken = identityToken
+        self.profileAccessToken = profileAccessToken
     }
 }
 

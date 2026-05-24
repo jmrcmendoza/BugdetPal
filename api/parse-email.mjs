@@ -80,7 +80,10 @@ export default async function handler(req, res) {
     return sendJSON(res, 400, { error: "invalid_parse_email_request" });
   }
 
-  if (!(await requireAIBetaEntitlement(payload.identityToken, "aiParsingEnabled"))) {
+  if (!(await requireAIBetaEntitlement({
+    identityToken: payload.identityToken,
+    profileAccessToken: payload.profileAccessToken
+  }, "aiParsingEnabled"))) {
     return sendJSON(res, 403, { error: "ai_beta_not_enabled" });
   }
 

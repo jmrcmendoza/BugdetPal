@@ -154,7 +154,7 @@ Decision: BudgetPal's production AI assistance, watched-merchant AI email fallba
 
 Reason: BudgetPal already uses Supabase for account profile sync and account deletion. Keeping OpenAI calls in Supabase removes the need for a separate Vercel deployment while preserving a server-side secret boundary.
 
-Impact: Debug builds still default to the local Node endpoint at `http://127.0.0.1:8787`; release builds default to Supabase Edge Function URLs. Supabase must be configured with `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, `OPENAI_FALLBACK_MODEL`, `AI_BETA_WHITELIST_JSON`, and `APPROVED_PATTERNS_JSON` before production AI is enabled.
+Impact: Debug builds still default to the local Node endpoint at `http://127.0.0.1:8787`; release builds default to Supabase Edge Function URLs. Supabase must be configured with `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, `OPENAI_FALLBACK_MODEL`, `AI_BETA_WHITELIST_JSON`, and `APPROVED_PATTERNS_JSON` before production AI is enabled. AI beta access can be granted by verified Apple user ID or by hashed verified Supabase Profile email.
 
 ## Open Questions
 

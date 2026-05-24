@@ -132,7 +132,7 @@ private struct RootView: View {
             showingQuickActions = false
         }
         #if os(iOS)
-        .presentationDetents([.height(430), .medium])
+        .presentationDetents([.height(500), .large])
         .presentationDragIndicator(.visible)
         #endif
     }
@@ -320,6 +320,7 @@ private struct QuickActionSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(BudgetPalSpacing.lg)
+            .padding(.top, BudgetPalSpacing.md)
         }
     }
 
@@ -2331,32 +2332,19 @@ private struct SettingsView: View {
                             Spacer()
                             BudgetPalStatusPill(store.hasAIBetaAccess ? "Enabled" : "Invite-only", tone: store.hasAIBetaAccess ? .healthy : .neutral, systemImage: "sparkles")
                         }
-                        Text(store.hasAIBetaAccess ? "Optional AI assistance is available for drafting and explanations." : "Gmail shared-pattern parsing remains available without AI access.")
+                        Text(aiAccessSummary)
                             .font(.budgetPalMetadata)
                             .foregroundStyle(.secondary)
                         Toggle("OpenAI automations", isOn: Binding(
                             get: { store.state.aiParsingSettings.isEnabled },
-                            set: { store.setOpenAIAutomationsEnabled($0) }
+                            set: { enabled in
+                                Task { await store.setOpenAIAutomationsEnabledFromUserIntent(enabled) }
+                            }
                         ))
-                        .disabled(!store.hasAIBetaAccess)
                         Button("Refresh AI access") {
                             Task { await store.refreshAIBetaFeatureFlags() }
                         }
                         if !store.hasAIBetaAccess {
-                            #if DEBUG
-                            Button {
-                                Task { await store.completeLocalAIBetaSignInForDebug() }
-                            } label: {
-                                Label("Use Local AI Access", systemImage: "wand.and.sparkles")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 44)
-                                    .background(BudgetPalBrand.teal, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                            #endif
                             SignInWithAppleButton(.signIn) { request in
                                 store.beginAIBetaSignInRequest()
                                 request.requestedScopes = [.email]
@@ -2452,6 +2440,16 @@ private struct SettingsView: View {
         if store.state.preferences.gmailSyncEnabled { return true }
         if case .connected = store.state.gmailConnectionState { return true }
         return false
+    }
+
+    private var aiAccessSummary: String {
+        if store.hasAIBetaAccess {
+            return "Optional AI assistance is available for drafting and explanations."
+        }
+        if store.hasAccountProfile {
+            return "Refresh AI access to check your profile whitelist."
+        }
+        return "Sign in to a BudgetPal Profile or use Apple Sign-In to check AI access."
     }
 
     private func handleAIBetaSignIn(_ result: Result<ASAuthorization, Error>) {

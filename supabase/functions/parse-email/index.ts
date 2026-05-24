@@ -73,7 +73,10 @@ Deno.serve(async (request) => {
     return json({ error: "invalid_parse_email_request" }, 400);
   }
 
-  if (!(await requireAIBetaEntitlement(payload.identityToken, "aiParsingEnabled"))) {
+  if (!(await requireAIBetaEntitlement({
+    identityToken: payload.identityToken,
+    profileAccessToken: payload.profileAccessToken
+  }, "aiParsingEnabled"))) {
     return json({ error: "ai_beta_not_enabled" }, 403);
   }
 

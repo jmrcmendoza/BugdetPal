@@ -71,7 +71,10 @@ Deno.serve(async (request) => {
     }, 400);
   }
 
-  if (!(await requireAIBetaEntitlement(payload.payload?.identityToken, "aiAssistEnabled"))) {
+  if (!(await requireAIBetaEntitlement({
+    identityToken: payload.payload?.identityToken,
+    profileAccessToken: payload.payload?.profileAccessToken
+  }, "aiAssistEnabled"))) {
     return json({ error: "ai_beta_not_enabled" }, 403);
   }
 

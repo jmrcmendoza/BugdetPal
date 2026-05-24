@@ -10,13 +10,13 @@ enum BudgetPalConfiguration {
     static let gmailOAuthClientID = "340380836955-g5b8gi3ur4gere6v8f78vqg10fifvqnu.apps.googleusercontent.com"
     static let gmailOAuthRedirectScheme = "com.googleusercontent.apps.340380836955-g5b8gi3ur4gere6v8f78vqg10fifvqnu"
     static let bundleIdentifier = "com.jmrcmendoza.dev.BudgetPal"
-    static let debugAIParsingEndpointURL = URL(string: "http://127.0.0.1:8787/parse-email")!
+    static let debugAIParsingEndpointURL = URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/parse-email")!
     static let productionAIParsingEndpointURL = URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/parse-email")!
-    static let debugAIAssistanceEndpointURL = URL(string: "http://127.0.0.1:8787/ai-assist")!
+    static let debugAIAssistanceEndpointURL = URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/ai-assist")!
     static let productionAIAssistanceEndpointURL = URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/ai-assist")!
-    static let debugSharedPatternsBaseURL = URL(string: "http://127.0.0.1:8787")!
+    static let debugSharedPatternsBaseURL = URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1")!
     static let productionSharedPatternsBaseURL = URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1")!
-    static let debugFeatureFlagsEndpointURL = URL(string: "http://127.0.0.1:8787/feature-flags")!
+    static let debugFeatureFlagsEndpointURL = URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/feature-flags")!
     static let productionFeatureFlagsEndpointURL = URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/feature-flags")!
     static let defaultSupabaseURL = URL(string: "https://ppozfwfkxlhkenhczsvs.supabase.co")!
     static let defaultSupabaseAnonKey = "sb_publishable_EdSvJBhFbGEtFCI6GFg2yQ_DuVU71hS"

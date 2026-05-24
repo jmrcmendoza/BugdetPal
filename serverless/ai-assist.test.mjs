@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import aiAssist from "../api/ai-assist.mjs";
-import featureFlags, { resetAIBetaWhitelistStore, setAppleIdentityVerifier } from "../api/feature-flags.mjs";
+import featureFlags, { resetAIBetaWhitelistStore, setAppleIdentityVerifier, setProfileIdentityVerifier } from "../api/feature-flags.mjs";
 
 test("ai-assist rejects non-entitled requests before OpenAI", async () => {
   const originalKey = process.env.OPENAI_API_KEY;
@@ -94,6 +94,40 @@ test("ai-assist drafts records with strict schema", async () => {
     repeatsMonthly: false,
     confidenceReasons: ["amount_and_category_in_text"]
   });
+
+  globalThis.fetch = originalFetch;
+  restoreEnv("OPENAI_API_KEY", originalKey);
+});
+
+test("ai-assist accepts Supabase profile entitlement", async () => {
+  const originalKey = process.env.OPENAI_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.OPENAI_API_KEY = "test-key";
+  await enableProfileAIBeta();
+
+  globalThis.fetch = async () => Response.json({
+    output_text: JSON.stringify({
+      kind: "expense",
+      name: "Coffee",
+      amount: { amount: 100, currencyCode: "PHP" },
+      date: "2026-05-10T00:00:00Z",
+      categoryName: null,
+      billAmountType: null,
+      billSpendingTreatment: null,
+      repeatsMonthly: false,
+      confidenceReasons: ["profile_entitled"]
+    })
+  });
+
+  const res = createResponse();
+  await aiAssist(createRequest("recordDraft", {
+    ...recordDraftPayload(),
+    identityToken: undefined,
+    profileAccessToken: "profile-token"
+  }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body).name, "Coffee");
 
   globalThis.fetch = originalFetch;
   restoreEnv("OPENAI_API_KEY", originalKey);
@@ -254,6 +288,33 @@ async function enableAIBeta() {
     headers: { authorization: "Bearer test-admin-token" },
     body: {
       appleUserID: "apple-user",
+      features: ["aiParsing", "aiAssist"]
+    }
+  }, res);
+  assert.equal(res.statusCode, 201);
+  restoreEnv("ADMIN_TOKEN", originalAdminToken);
+}
+
+async function enableProfileAIBeta() {
+  const originalAdminToken = process.env.ADMIN_TOKEN;
+  process.env.ADMIN_TOKEN = "test-admin-token";
+  resetAIBetaWhitelistStore();
+  setAppleIdentityVerifier(async () => {
+    throw new Error("invalid_token");
+  });
+  setProfileIdentityVerifier(async (token) => {
+    if (token === "profile-token") {
+      return { email: "profile@example.com" };
+    }
+    throw new Error("invalid_profile_session");
+  });
+  const res = createResponse();
+  await featureFlags({
+    method: "POST",
+    url: "/admin/ai-whitelist",
+    headers: { authorization: "Bearer test-admin-token" },
+    body: {
+      email: "profile@example.com",
       features: ["aiParsing", "aiAssist"]
     }
   }, res);

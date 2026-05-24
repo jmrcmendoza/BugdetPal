@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import parseEmail from "../api/parse-email.mjs";
-import featureFlags, { resetAIBetaWhitelistStore, setAppleIdentityVerifier } from "../api/feature-flags.mjs";
+import featureFlags, { resetAIBetaWhitelistStore, setAppleIdentityVerifier, setProfileIdentityVerifier } from "../api/feature-flags.mjs";
 
 test("parse-email rejects non-entitled requests before OpenAI", async () => {
   const originalKey = process.env.OPENAI_API_KEY;
@@ -100,6 +100,50 @@ test("parse-email calls Responses API and returns Swift-compatible JSON", async 
     confidence: { score: 0.82, reasons: ["amount", "merchant"] },
     evidenceReasons: ["statement_like_email"]
   });
+
+  globalThis.fetch = originalFetch;
+  restoreEnv("OPENAI_API_KEY", originalKey);
+});
+
+test("parse-email accepts Supabase profile entitlement", async () => {
+  const originalKey = process.env.OPENAI_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.OPENAI_API_KEY = "test-key";
+  await enableProfileAIBeta();
+
+  globalThis.fetch = async () => Response.json({
+    output_text: JSON.stringify({
+      kind: "expense",
+      amount: { amount: 250, currencyCode: "PHP" },
+      occurredAt: "2026-05-10T00:00:00Z",
+      dueDate: null,
+      merchantOrPayee: "Cafe",
+      categoryHint: null,
+      paymentState: null,
+      billAmountType: null,
+      billSpendingTreatment: null,
+      transactionReference: "receipt-1",
+      confidence: { score: 0.9, reasons: ["receipt"] },
+      evidenceReasons: ["profile_entitled"]
+    })
+  });
+
+  const res = createResponse();
+  await parseEmail(createRequest({
+    identityToken: undefined,
+    profileAccessToken: "profile-token",
+    matchedBillContext: undefined,
+    watchedMerchantContext: {
+      displayName: "Cafe",
+      defaultCategoryName: null,
+      allowedRecordKinds: ["expense"],
+      currencyCode: "PHP",
+      categoryNames: []
+    }
+  }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body).merchantOrPayee, "Cafe");
 
   globalThis.fetch = originalFetch;
   restoreEnv("OPENAI_API_KEY", originalKey);
@@ -238,6 +282,33 @@ async function enableAIBeta() {
     headers: { authorization: "Bearer test-admin-token" },
     body: {
       appleUserID: "apple-user",
+      features: ["aiParsing", "aiAssist"]
+    }
+  }, res);
+  assert.equal(res.statusCode, 201);
+  restoreEnv("ADMIN_TOKEN", originalAdminToken);
+}
+
+async function enableProfileAIBeta() {
+  const originalAdminToken = process.env.ADMIN_TOKEN;
+  process.env.ADMIN_TOKEN = "test-admin-token";
+  resetAIBetaWhitelistStore();
+  setAppleIdentityVerifier(async () => {
+    throw new Error("invalid_token");
+  });
+  setProfileIdentityVerifier(async (token) => {
+    if (token === "profile-token") {
+      return { email: "profile@example.com" };
+    }
+    throw new Error("invalid_profile_session");
+  });
+  const res = createResponse();
+  await featureFlags({
+    method: "POST",
+    url: "/admin/ai-whitelist",
+    headers: { authorization: "Bearer test-admin-token" },
+    body: {
+      email: "profile@example.com",
       features: ["aiParsing", "aiAssist"]
     }
   }, res);

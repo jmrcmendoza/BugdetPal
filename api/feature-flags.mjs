@@ -24,6 +24,7 @@ const memoryStore = {
 
 let activeStore = createDefaultStore(WHITELIST_HASH_KEY);
 let appleIdentityVerifier = verifyAppleIdentityToken;
+let profileIdentityVerifier = verifySupabaseProfileToken;
 
 export default async function handler(req, res) {
   const url = normalizedURL(req.url || "/feature-flags");
@@ -31,7 +32,7 @@ export default async function handler(req, res) {
   try {
     if (req.method === "POST" && url.pathname === "/feature-flags") {
       const payload = await readJSON(req);
-      const flags = await featureFlagsForIdentityToken(payload.identityToken);
+      const flags = await featureFlagsForIdentity(payload);
       return sendJSON(res, 200, flags);
     }
 
@@ -69,7 +70,10 @@ export default async function handler(req, res) {
 }
 
 export async function requireAIBetaEntitlement(identityToken, feature) {
-  const flags = await featureFlagsForIdentityToken(identityToken);
+  const identity = typeof identityToken === "object" && identityToken !== null
+    ? identityToken
+    : { identityToken };
+  const flags = await featureFlagsForIdentity(identity);
   if (!flags.aiBetaEnabled) {
     return false;
   }
@@ -92,37 +96,66 @@ export function setAppleIdentityVerifier(verifier) {
   appleIdentityVerifier = verifier;
 }
 
-async function featureFlagsForIdentityToken(identityToken) {
-  if (!identityToken || typeof identityToken !== "string") {
+export function setProfileIdentityVerifier(verifier) {
+  profileIdentityVerifier = verifier;
+}
+
+async function featureFlagsForIdentity(identity) {
+  const identityToken = cleanOptionalString(identity?.identityToken);
+  const profileAccessToken = cleanOptionalString(identity?.profileAccessToken);
+  if (!identityToken && !profileAccessToken) {
     return disabledFlags("missing_identity");
   }
-  let identity;
-  try {
-    identity = await appleIdentityVerifier(identityToken);
-  } catch (error) {
-    return disabledFlags(identityFailureReason(error));
-  }
-  const entries = await activeStore.list();
-  const emailHash = identity.email ? hashEmail(identity.email) : null;
-  const entry = entries.find((candidate) => {
-    if (!candidate.enabled) {
-      return false;
+
+  const verifiedIdentities = [];
+  let appleFailure = null;
+  let profileFailure = null;
+  if (identityToken) {
+    try {
+      const appleIdentity = await appleIdentityVerifier(identityToken);
+      verifiedIdentities.push({
+        appleUserID: appleIdentity.sub,
+        email: appleIdentity.email
+      });
+    } catch (error) {
+      appleFailure = identityFailureReason(error);
     }
-    return Boolean(
-      (identity.sub && candidate.appleUserID === identity.sub) ||
-      (emailHash && candidate.emailHash === emailHash)
-    );
-  });
-  if (!entry) {
-    return disabledFlags("not_whitelisted");
   }
-  const features = new Set(entry.features || []);
-  return {
-    aiBetaEnabled: true,
-    aiParsingEnabled: features.has("aiParsing"),
-    aiAssistEnabled: features.has("aiAssist"),
-    reason: "enabled"
-  };
+  if (profileAccessToken) {
+    try {
+      verifiedIdentities.push(await profileIdentityVerifier(profileAccessToken));
+    } catch {
+      profileFailure = "invalid_profile_session";
+    }
+  }
+
+  if (verifiedIdentities.length === 0) {
+    return disabledFlags(profileFailure || appleFailure || "invalid_identity");
+  }
+
+  const entries = await activeStore.list();
+  for (const identity of verifiedIdentities) {
+    const emailHash = identity.email ? hashEmail(identity.email) : null;
+    const entry = entries.find((candidate) => {
+      if (!candidate.enabled) {
+        return false;
+      }
+      return Boolean(
+        (identity.appleUserID && candidate.appleUserID === identity.appleUserID) ||
+        (emailHash && candidate.emailHash === emailHash)
+      );
+    });
+    if (entry) {
+      const features = new Set(entry.features || []);
+      return {
+        aiBetaEnabled: true,
+        aiParsingEnabled: features.has("aiParsing"),
+        aiAssistEnabled: features.has("aiAssist"),
+        reason: "enabled"
+      };
+    }
+  }
+  return disabledFlags("not_whitelisted");
 }
 
 function disabledFlags(reason) {
@@ -211,6 +244,28 @@ async function verifyAppleIdentityToken(identityToken) {
     throw new Error("invalid_signature");
   }
   return decodedPayload;
+}
+
+async function verifySupabaseProfileToken(profileAccessToken) {
+  const supabaseURL = process.env.SUPABASE_URL;
+  const anonKey = process.env.SUPABASE_ANON_KEY;
+  if (!supabaseURL || !anonKey) {
+    throw new Error("missing_supabase_configuration");
+  }
+  const response = await fetch(`${supabaseURL}/auth/v1/user`, {
+    headers: {
+      apikey: anonKey,
+      Authorization: `Bearer ${profileAccessToken}`
+    }
+  });
+  if (!response.ok) {
+    throw new Error("invalid_profile_session");
+  }
+  const user = await response.json();
+  if (typeof user?.email !== "string" || !user.email.trim()) {
+    throw new Error("invalid_profile_session");
+  }
+  return { email: user.email };
 }
 
 function decodeUnsignedJWT(identityToken) {

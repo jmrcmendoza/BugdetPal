@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import featureFlags, { resetAIBetaWhitelistStore, setAppleIdentityVerifier } from "../api/feature-flags.mjs";
+import featureFlags, {
+  resetAIBetaWhitelistStore,
+  setAppleIdentityVerifier,
+  setProfileIdentityVerifier
+} from "../api/feature-flags.mjs";
 
 beforeEach(() => {
   process.env.ADMIN_TOKEN = "test-admin-token";
@@ -13,6 +17,12 @@ beforeEach(() => {
       return { sub: "other-user", email: "emailmatch@example.com" };
     }
     throw new Error("invalid_token");
+  });
+  setProfileIdentityVerifier(async (token) => {
+    if (token === "profile-token") {
+      return { email: "profile@example.com" };
+    }
+    throw new Error("invalid_profile_session");
   });
 });
 
@@ -64,6 +74,49 @@ test("feature flags enable AI for email hash whitelist", async () => {
   assert.equal(body.aiBetaEnabled, true);
   assert.equal(body.aiParsingEnabled, false);
   assert.equal(body.aiAssistEnabled, true);
+});
+
+test("feature flags enable AI for Supabase profile email hash whitelist", async () => {
+  await addWhitelist({ email: "profile@example.com", features: ["aiParsing", "aiAssist"] });
+
+  const res = createResponse();
+  await featureFlags(createRequest("POST", "/feature-flags", { profileAccessToken: "profile-token" }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(JSON.parse(res.body), {
+    aiBetaEnabled: true,
+    aiParsingEnabled: true,
+    aiAssistEnabled: true,
+    reason: "enabled"
+  });
+});
+
+test("feature flags reject invalid Supabase profile sessions", async () => {
+  await addWhitelist({ email: "profile@example.com", features: ["aiParsing", "aiAssist"] });
+
+  const res = createResponse();
+  await featureFlags(createRequest("POST", "/feature-flags", { profileAccessToken: "bad-profile-token" }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(JSON.parse(res.body), {
+    aiBetaEnabled: false,
+    aiParsingEnabled: false,
+    aiAssistEnabled: false,
+    reason: "invalid_profile_session"
+  });
+});
+
+test("feature flags allow Apple Sign-In when profile token is invalid", async () => {
+  await addWhitelist({ appleUserID: "apple-user", features: ["aiAssist"] });
+
+  const res = createResponse();
+  await featureFlags(createRequest("POST", "/feature-flags", {
+    identityToken: "apple-token",
+    profileAccessToken: "bad-profile-token"
+  }), res);
+
+  assert.equal(JSON.parse(res.body).aiBetaEnabled, true);
+  assert.equal(JSON.parse(res.body).aiAssistEnabled, true);
 });
 
 test("disabled whitelist entry does not enable AI", async () => {

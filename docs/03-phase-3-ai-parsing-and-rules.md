@@ -26,7 +26,7 @@ Endpoint configuration:
 - Run the local endpoint with `npm run dev:parse-email`; it listens at `http://localhost:8787/ai-assist` and `http://localhost:8787/parse-email` for compatibility, and reads `.env` via Node's `--env-file` support.
 - Debug app builds default AI assistance to `http://127.0.0.1:8787/ai-assist`.
 - Release app builds default AI assistance to `https://ppozfwfkxlhkenhczsvs.supabase.co/functions/v1/ai-assist`, unless overridden by the `BudgetPalAIParsingEndpointURL` Info.plist value.
-- In Supabase, set `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, `OPENAI_FALLBACK_MODEL`, `AI_BETA_WHITELIST_JSON`, and `APPROVED_PATTERNS_JSON` before enabling production AI assistance.
+- In Supabase, set `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, `OPENAI_FALLBACK_MODEL`, `AI_BETA_WHITELIST_JSON`, and `APPROVED_PATTERNS_JSON` before enabling production AI assistance. AI beta whitelist entries may match verified Apple Sign-In IDs or hashed verified Supabase Profile emails.
 
 ## Pattern Learning
 

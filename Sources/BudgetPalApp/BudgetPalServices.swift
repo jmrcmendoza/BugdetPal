@@ -1308,21 +1308,24 @@ protocol ExchangeRateClient: Sendable {
 }
 
 protocol AIBetaFeatureFlagClient: Sendable {
-    func fetchFeatureFlags(identityToken: String?) async throws -> AIBetaFeatureFlags
+    func fetchFeatureFlags(identityToken: String?, profileAccessToken: String?) async throws -> AIBetaFeatureFlags
 }
 
 struct HTTPAIBetaFeatureFlagClient: AIBetaFeatureFlagClient {
     var endpointURL: URL?
     var session: URLSession = .shared
 
-    func fetchFeatureFlags(identityToken: String?) async throws -> AIBetaFeatureFlags {
+    func fetchFeatureFlags(identityToken: String?, profileAccessToken: String?) async throws -> AIBetaFeatureFlags {
         guard let endpointURL else {
             throw BudgetPalServiceError.missingAIEndpoint
         }
         var request = URLRequest(url: endpointURL)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(AIBetaFeatureFlagRequest(identityToken: identityToken))
+        request.httpBody = try JSONEncoder().encode(AIBetaFeatureFlagRequest(
+            identityToken: identityToken,
+            profileAccessToken: profileAccessToken
+        ))
         let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               (200..<300).contains(httpResponse.statusCode) else {

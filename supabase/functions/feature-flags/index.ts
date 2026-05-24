@@ -1,4 +1,4 @@
-import { featureFlagsForIdentityToken } from "../_shared/ai-beta.ts";
+import { featureFlagsForIdentity } from "../_shared/ai-beta.ts";
 import { json, normalizedPath, readJSON } from "../_shared/http.ts";
 
 Deno.serve(async (request) => {
@@ -7,7 +7,10 @@ Deno.serve(async (request) => {
   try {
     if (request.method === "POST" && path === "/") {
       const payload = await readJSON(request);
-      return json(await featureFlagsForIdentityToken(payload.identityToken));
+      return json(await featureFlagsForIdentity({
+        identityToken: payload.identityToken,
+        profileAccessToken: payload.profileAccessToken
+      }));
     }
 
     if (path === "/admin/ai-whitelist") {

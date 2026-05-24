@@ -1003,7 +1003,8 @@ final class BudgetPalStore: ObservableObject {
                 preferredKind: preferredKind,
                 currencyCode: homeCurrencyCode,
                 categoryNames: categories.map(\.name),
-                identityToken: state.aiBetaAccess.identity?.identityToken
+                identityToken: state.aiBetaAccess.identity?.identityToken,
+                profileAccessToken: await profileAccessTokenForAI()
             ))
             lastError = nil
             return sanitizedDraft(draft, referenceDate: Date())
@@ -1057,7 +1058,8 @@ final class BudgetPalStore: ObservableObject {
                 expenseName: name,
                 amount: amount,
                 categoryNames: expenseCategories.map(\.name),
-                identityToken: state.aiBetaAccess.identity?.identityToken
+                identityToken: state.aiBetaAccess.identity?.identityToken,
+                profileAccessToken: await profileAccessTokenForAI()
             ))
             guard let categoryName = suggestion.categoryName,
                   let category = expenseCategories.first(where: { $0.name.caseInsensitiveCompare(categoryName) == .orderedSame }) else {
@@ -1083,7 +1085,8 @@ final class BudgetPalStore: ObservableObject {
         do {
             let suggestions = try await aiAssistanceClient.suggestRecurringRecords(AIRecurringSuggestionRequest(
                 records: summaries,
-                identityToken: state.aiBetaAccess.identity?.identityToken
+                identityToken: state.aiBetaAccess.identity?.identityToken,
+                profileAccessToken: await profileAccessTokenForAI()
             ))
             lastError = nil
             return suggestions
@@ -1105,7 +1108,8 @@ final class BudgetPalStore: ObservableObject {
                 explanation: insight.detail.explanation,
                 calculationInputs: insight.detail.calculationInputs,
                 sourceRecordNames: insight.detail.sourceRecords.map(\.displayName),
-                identityToken: state.aiBetaAccess.identity?.identityToken
+                identityToken: state.aiBetaAccess.identity?.identityToken,
+                profileAccessToken: await profileAccessTokenForAI()
             ))
             lastError = nil
             return summary
@@ -1340,7 +1344,7 @@ final class BudgetPalStore: ObservableObject {
             }
             report.parsed += 1
             do {
-                let response = try await aiParsingClient.parse(aiEmailParsingRequest(
+                let response = try await aiParsingClient.parse(await aiEmailParsingRequest(
                     for: envelope,
                     watchlistEntry: watchlistEntry
                 ))
@@ -1368,7 +1372,7 @@ final class BudgetPalStore: ObservableObject {
     private func aiEmailParsingRequest(
         for envelope: GmailMessageEnvelope,
         watchlistEntry: MerchantWatchlistEntry
-    ) -> AIEmailParsingRequest {
+    ) async -> AIEmailParsingRequest {
         let defaultCategoryName = state.categories.first { $0.id == watchlistEntry.defaultCategoryID }?.name
         return AIEmailParsingRequest(
             source: envelope.candidate.source,
@@ -1385,7 +1389,8 @@ final class BudgetPalStore: ObservableObject {
                 currencyCode: homeCurrencyCode,
                 categoryNames: state.categories.map(\.name)
             ),
-            identityToken: state.aiBetaAccess.identity?.identityToken
+            identityToken: state.aiBetaAccess.identity?.identityToken,
+            profileAccessToken: await profileAccessTokenForAI()
         )
     }
 
@@ -1704,6 +1709,23 @@ final class BudgetPalStore: ObservableObject {
         setOpenAIAutomationsEnabled(enabled)
     }
 
+    func setOpenAIAutomationsEnabledFromUserIntent(_ enabled: Bool) async {
+        guard enabled else {
+            setOpenAIAutomationsEnabled(false)
+            return
+        }
+        if !hasAIBetaAccess {
+            await refreshAIBetaFeatureFlags()
+            guard hasAIBetaAccess else {
+                if lastError == nil {
+                    lastError = aiAccessErrorMessage
+                }
+                return
+            }
+        }
+        setOpenAIAutomationsEnabled(true)
+    }
+
     func setOpenAIAutomationsEnabled(_ enabled: Bool) {
         guard !enabled || hasAIBetaAccess else {
             state.aiParsingSettings.isEnabled = false
@@ -1773,39 +1795,11 @@ final class BudgetPalStore: ObservableObject {
         lastError = "Apple sign-in did not return an identity token."
     }
 
-    #if DEBUG
-    func completeLocalAIBetaSignInForDebug() async {
-        guard let token = Self.debugUnsignedAppleIdentityToken(subject: "local-ai-beta") else {
-            lastError = "Could not create local AI beta token."
-            return
-        }
-        state.aiBetaAccess.identity = AIBetaIdentity(
-            appleUserID: "local-ai-beta",
-            identityToken: token
-        )
-        state.aiBetaAccess.signInState = AIBetaSignInState(
-            status: .succeeded,
-            lastAttemptAt: state.aiBetaAccess.signInState.lastAttemptAt,
-            lastCompletedAt: Date(),
-            appleUserID: "local-ai-beta",
-            emailWasReturned: false,
-            identityTokenWasReturned: true,
-            message: "Local AI beta enabled for this debug build."
-        )
-        applyAIBetaFeatureFlags(AIBetaFeatureFlags(
-            aiBetaEnabled: true,
-            aiParsingEnabled: true,
-            aiAssistEnabled: true,
-            reason: "local_debug"
-        ))
-        lastError = nil
-    }
-    #endif
-
     func refreshAIBetaFeatureFlags() async {
         do {
             let flags = try await aiFeatureFlagClient.fetchFeatureFlags(
-                identityToken: state.aiBetaAccess.identity?.identityToken
+                identityToken: state.aiBetaAccess.identity?.identityToken,
+                profileAccessToken: await profileAccessTokenForAI()
             )
             state.aiBetaAccess.flags = flags
             state.aiBetaAccess.lastCheckedAt = Date()
@@ -1825,6 +1819,27 @@ final class BudgetPalStore: ObservableObject {
             save()
             lastError = "Could not refresh AI beta access."
         }
+    }
+
+    private func profileAccessTokenForAI() async -> String? {
+        guard state.accountProfile.isConfigured,
+              var session = try? profileSessionStore.loadSession(),
+              session.profileID == state.accountProfile.profileID else {
+            return nil
+        }
+        if session.isExpired {
+            do {
+                session = try await profileSyncService.refreshSession(session)
+                try profileSessionStore.saveSession(session)
+                state.accountProfile.sessionState = .signedIn
+                save()
+            } catch {
+                state.accountProfile.sessionState = .offlineAvailable
+                save()
+                return nil
+            }
+        }
+        return session.accessToken
     }
 
     func signOutAIBeta() {
@@ -1869,34 +1884,6 @@ final class BudgetPalStore: ObservableObject {
         }
         return "Enable OpenAI automations before using AI assistance."
     }
-
-    #if DEBUG
-    private static func debugUnsignedAppleIdentityToken(subject: String) -> String? {
-        let header: [String: Any] = ["alg": "none", "typ": "JWT"]
-        let payload: [String: Any] = [
-            "iss": "https://appleid.apple.com",
-            "sub": subject,
-            "aud": BudgetPalConfiguration.bundleIdentifier,
-            "exp": Int(Date().addingTimeInterval(60 * 60 * 24).timeIntervalSince1970)
-        ]
-        guard let headerData = try? JSONSerialization.data(withJSONObject: header),
-              let payloadData = try? JSONSerialization.data(withJSONObject: payload) else {
-            return nil
-        }
-        return [
-            base64URLEncodedString(from: headerData),
-            base64URLEncodedString(from: payloadData),
-            ""
-        ].joined(separator: ".")
-    }
-
-    private static func base64URLEncodedString(from data: Data) -> String {
-        data.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-    }
-    #endif
 
     func disconnectGmail() {
         Task {

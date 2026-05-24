@@ -88,7 +88,10 @@ export default async function handler(req, res) {
     });
   }
 
-  if (!(await requireAIBetaEntitlement(payload.payload?.identityToken, "aiAssistEnabled"))) {
+  if (!(await requireAIBetaEntitlement({
+    identityToken: payload.payload?.identityToken,
+    profileAccessToken: payload.payload?.profileAccessToken
+  }, "aiAssistEnabled"))) {
     return sendJSON(res, 403, { error: "ai_beta_not_enabled" });
   }
 
