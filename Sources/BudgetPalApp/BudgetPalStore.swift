@@ -18,6 +18,7 @@ struct BudgetPalLocalState: Codable, Equatable {
     var insightSettings: BudgetInsightSettings
     var reminderSuggestionDecisions: [ReminderSuggestionDecision]
     var gmailConnectionState: OAuthConnectionState
+    var gmailLastSyncAt: Date?
     var aiParsingSettings: AIEmailParsingSettings
     var cloudSyncStatus: CloudSyncStatusSummary
     var firebaseSignals: FirebaseLaunchSignalSink
@@ -57,6 +58,7 @@ struct BudgetPalLocalState: Codable, Equatable {
             insightSettings: BudgetInsightSettings(),
             reminderSuggestionDecisions: [],
             gmailConnectionState: .disconnected,
+            gmailLastSyncAt: nil,
             aiParsingSettings: AIEmailParsingSettings(),
             cloudSyncStatus: CloudSyncStatusSummary(state: .notConfigured),
             firebaseSignals: FirebaseLaunchSignalSink(),
@@ -86,6 +88,7 @@ struct BudgetPalLocalState: Codable, Equatable {
         case insightSettings
         case reminderSuggestionDecisions
         case gmailConnectionState
+        case gmailLastSyncAt
         case aiParsingSettings
         case cloudSyncStatus
         case firebaseSignals
@@ -114,6 +117,7 @@ struct BudgetPalLocalState: Codable, Equatable {
         insightSettings: BudgetInsightSettings,
         reminderSuggestionDecisions: [ReminderSuggestionDecision],
         gmailConnectionState: OAuthConnectionState,
+        gmailLastSyncAt: Date? = nil,
         aiParsingSettings: AIEmailParsingSettings,
         cloudSyncStatus: CloudSyncStatusSummary,
         firebaseSignals: FirebaseLaunchSignalSink,
@@ -140,6 +144,7 @@ struct BudgetPalLocalState: Codable, Equatable {
         self.insightSettings = insightSettings
         self.reminderSuggestionDecisions = reminderSuggestionDecisions
         self.gmailConnectionState = gmailConnectionState
+        self.gmailLastSyncAt = gmailLastSyncAt
         self.aiParsingSettings = aiParsingSettings
         self.cloudSyncStatus = cloudSyncStatus
         self.firebaseSignals = firebaseSignals
@@ -175,6 +180,7 @@ struct BudgetPalLocalState: Codable, Equatable {
             forKey: .reminderSuggestionDecisions
         ) ?? []
         self.gmailConnectionState = try container.decodeIfPresent(OAuthConnectionState.self, forKey: .gmailConnectionState) ?? .disconnected
+        self.gmailLastSyncAt = try container.decodeIfPresent(Date.self, forKey: .gmailLastSyncAt)
         self.aiParsingSettings = try container.decodeIfPresent(AIEmailParsingSettings.self, forKey: .aiParsingSettings) ?? AIEmailParsingSettings()
         self.cloudSyncStatus = try container.decodeIfPresent(CloudSyncStatusSummary.self, forKey: .cloudSyncStatus) ?? CloudSyncStatusSummary(state: .notConfigured)
         self.firebaseSignals = try container.decodeIfPresent(FirebaseLaunchSignalSink.self, forKey: .firebaseSignals) ?? FirebaseLaunchSignalSink()
@@ -506,21 +512,28 @@ final class BudgetPalStore: ObservableObject {
         (aiAssistanceClient as? HTTPAIAssistanceClient)?.endpointURL
     }
 
-    var temporaryGmailLastSyncCheckpoint: Date {
-        // Temporary testing checkpoint: keep Gmail scans anchored at April 20, 2026.
-        ISO8601DateFormatter().date(from: "2026-04-20T00:00:00Z")!
-    }
-
-    var temporaryGmailSyncBoundary: EmailSyncBoundary {
-        // TODO: Temporary early-testing cap. Replace with last-successful-sync tracking.
+    func gmailSyncBoundary(syncStartedAt: Date = Date(), calendar: Calendar = Calendar.current) -> EmailSyncBoundary {
+        let fallbackStart = Self.startOfMonth(containing: syncStartedAt, calendar: calendar)
+        let startDate = state.gmailLastSyncAt ?? fallbackStart
+        let queryDate = calendar.date(byAdding: .day, value: -1, to: startDate) ?? startDate
         return try! EmailSyncBoundary(
-            startDate: temporaryGmailLastSyncCheckpoint,
-            endDate: Date(),
+            startDate: startDate,
+            endDate: syncStartedAt,
             includedLabelIDs: [],
             excludedLabelIDs: ["TRASH", "SPAM"],
-            providerQuery: "after:2026/4/19",
+            providerQuery: Self.gmailAfterQuery(for: queryDate, calendar: calendar),
             maxMessages: 500
         )
+    }
+
+    private static func startOfMonth(containing date: Date, calendar: Calendar) -> Date {
+        let components = calendar.dateComponents([.year, .month], from: date)
+        return calendar.date(from: components) ?? date
+    }
+
+    private static func gmailAfterQuery(for date: Date, calendar: Calendar) -> String {
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
+        return "after:\(components.year ?? 1970)/\(components.month ?? 1)/\(components.day ?? 1)"
     }
 
     var expenseCategories: [BudgetCategory] {
@@ -1212,33 +1225,6 @@ final class BudgetPalStore: ObservableObject {
         }
     }
 
-    func enqueueSampleScan() {
-        do {
-            let source = try EmailMessageSourceReference(
-                provider: .gmail,
-                accountIdentifierHash: "sample_account",
-                messageID: UUID().uuidString,
-                internalDate: Date(),
-                senderDomain: "billing.example",
-                subjectHash: "sample"
-            )
-            let candidate = FinanceEmailCandidate(
-                source: source,
-                sender: "billing@example.com",
-                subject: "Receipt for Grocery Market",
-                receivedAt: Date(),
-                snippet: "Total $42.15 merchant: Grocery Market",
-                discoveryReasons: ["sample_finance_keyword"]
-            )
-            let content = try EmailMessageContent(bodyText: "Receipt\nmerchant: Grocery Market\nTotal $42.15\nDate: 2026-05-08")
-            let proposal = try DeterministicEmailParser.parse(candidate: candidate, content: content)
-            _ = try state.reviewQueue.enqueue(proposal)
-            save()
-        } catch {
-            lastError = "Could not create sample scan."
-        }
-    }
-
     func syncGmailNow() async {
         guard state.preferences.gmailSyncEnabled else {
             lastError = "Enable Gmail sync before scanning."
@@ -1257,13 +1243,14 @@ final class BudgetPalStore: ObservableObject {
         lastGmailSyncStatus = "Checking Gmail..."
         defer { isGmailSyncing = false }
         do {
+            let syncStartedAt = Date()
             await syncSharedPatterns()
             let pipeline = DeterministicEmailSyncPipeline(
                 gmailClient: gmailClient,
                 discoveryService: KeywordFinanceEmailDiscoveryService(),
                 parserPatterns: state.approvedPatternCache
             )
-            let report = try await pipeline.scanWithReport(boundary: temporaryGmailSyncBoundary)
+            let report = try await pipeline.scanWithReport(boundary: gmailSyncBoundary(syncStartedAt: syncStartedAt))
             var aiReport = GmailAIWatchlistReport()
             let aiProposals = await aiFallbackProposals(
                 from: report.aiFallbackEnvelopes,
@@ -1275,7 +1262,7 @@ final class BudgetPalStore: ObservableObject {
             }
             if proposals.isEmpty {
                 if report.fetchedMessages == 0 {
-                    lastGmailSyncStatus = "Gmail returned 0 messages since April 20."
+                    lastGmailSyncStatus = "Gmail returned 0 messages for this sync window."
                 } else if report.includedCandidates == 0 {
                     lastGmailSyncStatus = "Scanned \(report.fetchedMessages) Gmail messages; none matched finance keywords."
                 } else if report.skippedMissingAmount > 0 {
@@ -1292,6 +1279,7 @@ final class BudgetPalStore: ObservableObject {
             if let detail = aiReport.statusDetail {
                 lastGmailSyncStatus = [lastGmailSyncStatus, detail].compactMap { $0 }.joined(separator: " ")
             }
+            state.gmailLastSyncAt = syncStartedAt
             save()
         } catch OAuthConnectionFailure.expiredToken {
             state.gmailConnectionState = .failed(.expiredToken)

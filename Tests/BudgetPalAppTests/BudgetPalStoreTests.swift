@@ -90,7 +90,7 @@ final class BudgetPalStoreTests: XCTestCase {
         XCTAssertEqual(authSession.accessToken, "access")
     }
 
-    func testTemporaryGmailSyncBoundaryStartsAtBeginningOfMayForBroaderEarlyScans() throws {
+    func testGmailSyncBoundaryStartsAtCurrentMonthWhenNoCheckpointExists() throws {
         let store = BudgetPalStore(
             storageURL: temporaryURL(),
             reminderScheduler: CapturingReminderScheduler(),
@@ -98,14 +98,19 @@ final class BudgetPalStoreTests: XCTestCase {
             credentialStore: MemoryCredentialStore(),
             exchangeRateClient: StaticExchangeRateClient()
         )
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
 
-        let boundary = store.temporaryGmailSyncBoundary
+        let boundary = store.gmailSyncBoundary(
+            syncStartedAt: date("2026-05-25T10:00:00Z"),
+            calendar: calendar
+        )
 
-        XCTAssertEqual(store.temporaryGmailLastSyncCheckpoint, date("2026-04-20T00:00:00Z"))
-        XCTAssertEqual(isoDate(boundary.startDate), "2026-04-20")
+        XCTAssertEqual(isoDate(boundary.startDate), "2026-05-01")
+        XCTAssertEqual(boundary.endDate, date("2026-05-25T10:00:00Z"))
         XCTAssertEqual(boundary.includedLabelIDs, [])
         XCTAssertEqual(boundary.excludedLabelIDs, ["TRASH", "SPAM"])
-        XCTAssertEqual(boundary.providerQuery, "after:2026/4/19")
+        XCTAssertEqual(boundary.providerQuery, "after:2026/4/30")
         XCTAssertEqual(boundary.maxMessages, 500)
     }
 
@@ -1159,9 +1164,65 @@ final class BudgetPalStoreTests: XCTestCase {
 
         XCTAssertEqual(store.pendingReviewCount, 0)
         XCTAssertEqual(store.lastGmailSyncStatus, "Scanned 1 Gmail messages; no new bill proposals.")
-        XCTAssertEqual(store.temporaryGmailLastSyncCheckpoint, date("2026-04-20T00:00:00Z"))
-        XCTAssertEqual(gmailClient.observedBoundaries.last?.providerQuery, "after:2026/4/19")
-        XCTAssertEqual(gmailClient.observedBoundaries.last?.startDate, date("2026-04-20T00:00:00Z"))
+        XCTAssertNotNil(store.state.gmailLastSyncAt)
+        XCTAssertEqual(gmailClient.observedBoundaries.last?.providerQuery, "after:2026/4/30")
+    }
+
+    func testSuccessfulGmailSyncRecordsCheckpointAndNextSyncUsesIt() async throws {
+        let oauth = FakeGmailOAuthManager(result: .connected(
+            provider: .gmail,
+            accountIdentifierHash: "account-hash",
+            connectedAt: Date()
+        ))
+        let gmailClient = FakeGmailClient(envelopes: [])
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            gmailOAuthManager: oauth,
+            gmailClient: gmailClient
+        )
+        store.load()
+        store.setGmailSyncEnabled(true)
+        await store.connectGmail()
+
+        await store.syncGmailNow()
+
+        let firstCheckpoint = try XCTUnwrap(store.state.gmailLastSyncAt)
+        XCTAssertEqual(store.lastGmailSyncStatus, "Gmail returned 0 messages for this sync window.")
+
+        await store.syncGmailNow()
+
+        XCTAssertEqual(gmailClient.observedBoundaries.count, 2)
+        XCTAssertEqual(gmailClient.observedBoundaries.last?.startDate, firstCheckpoint)
+        XCTAssertNotEqual(store.state.gmailLastSyncAt, nil)
+    }
+
+    func testFailedGmailSyncDoesNotAdvanceCheckpoint() async throws {
+        let oauth = FakeGmailOAuthManager(result: .connected(
+            provider: .gmail,
+            accountIdentifierHash: "account-hash",
+            connectedAt: Date()
+        ))
+        let gmailClient = FakeGmailClient(envelopes: [], error: BudgetPalServiceError.invalidHTTPResponse)
+        let store = BudgetPalStore(
+            storageURL: temporaryURL(),
+            reminderScheduler: CapturingReminderScheduler(),
+            requestsSystemNotifications: false,
+            credentialStore: MemoryCredentialStore(),
+            exchangeRateClient: StaticExchangeRateClient(),
+            gmailOAuthManager: oauth,
+            gmailClient: gmailClient
+        )
+        store.load()
+        store.setGmailSyncEnabled(true)
+        await store.connectGmail()
+
+        await store.syncGmailNow()
+
+        XCTAssertNil(store.state.gmailLastSyncAt)
     }
 
     func testSyncGmailIgnoresMoneymaxLikeEmailWithoutPatternOrWatchlist() async throws {
@@ -1316,12 +1377,14 @@ final class BudgetPalStoreTests: XCTestCase {
             body: "Receipt\nmerchant: Grocery Market\nTotal $43.15\nDate: 2026-05-09"
         )
         let sharedPatterns = FakeSharedPatternService(patterns: [])
+        let url = temporaryURL()
+        try writeStateWithSampleProposal(to: url)
         let store = try await connectedGmailStore(
             envelopes: [envelope],
             aiClient: aiClient,
-            sharedPatternService: sharedPatterns
+            sharedPatternService: sharedPatterns,
+            storageURL: url
         )
-        store.enqueueSampleScan()
         let item = try XCTUnwrap(store.pendingReviewItems.first)
         store.confirmProposal(
             item.id,
@@ -1934,8 +1997,10 @@ final class BudgetPalStoreTests: XCTestCase {
 
     func testConfirmingProposalCreatesSanitizedContributionPromptWithoutUploading() async throws {
         let sharedPatterns = FakeSharedPatternService(patterns: [])
+        let url = temporaryURL()
+        try writeStateWithSampleProposal(to: url)
         let store = BudgetPalStore(
-            storageURL: temporaryURL(),
+            storageURL: url,
             reminderScheduler: CapturingReminderScheduler(),
             requestsSystemNotifications: false,
             credentialStore: MemoryCredentialStore(),
@@ -1943,7 +2008,6 @@ final class BudgetPalStoreTests: XCTestCase {
             sharedPatternService: sharedPatterns
         )
         store.load()
-        store.enqueueSampleScan()
 
         let item = try XCTUnwrap(store.pendingReviewItems.first)
         store.confirmProposal(
@@ -1963,8 +2027,10 @@ final class BudgetPalStoreTests: XCTestCase {
 
     func testPatternContributionUploadsOnlyAfterExplicitOptIn() async throws {
         let sharedPatterns = FakeSharedPatternService(patterns: [])
+        let url = temporaryURL()
+        try writeStateWithSampleProposal(to: url)
         let store = BudgetPalStore(
-            storageURL: temporaryURL(),
+            storageURL: url,
             reminderScheduler: CapturingReminderScheduler(),
             requestsSystemNotifications: false,
             credentialStore: MemoryCredentialStore(),
@@ -1972,7 +2038,6 @@ final class BudgetPalStoreTests: XCTestCase {
             sharedPatternService: sharedPatterns
         )
         store.load()
-        store.enqueueSampleScan()
         let item = try XCTUnwrap(store.pendingReviewItems.first)
         store.confirmProposal(
             item.id,
@@ -1996,8 +2061,10 @@ final class BudgetPalStoreTests: XCTestCase {
 
     func testFailedPatternContributionKeepsPromptAndDoesNotApproveLocally() async throws {
         let sharedPatterns = FakeSharedPatternService(patterns: [], submitError: BudgetPalServiceError.missingSharedPatternEndpoint)
+        let url = temporaryURL()
+        try writeStateWithSampleProposal(to: url)
         let store = BudgetPalStore(
-            storageURL: temporaryURL(),
+            storageURL: url,
             reminderScheduler: CapturingReminderScheduler(),
             requestsSystemNotifications: false,
             credentialStore: MemoryCredentialStore(),
@@ -2005,7 +2072,6 @@ final class BudgetPalStoreTests: XCTestCase {
             sharedPatternService: sharedPatterns
         )
         store.load()
-        store.enqueueSampleScan()
         let item = try XCTUnwrap(store.pendingReviewItems.first)
         store.confirmProposal(
             item.id,
@@ -2082,6 +2148,7 @@ final class BudgetPalStoreTests: XCTestCase {
         let decoded = try decoder.decode(BudgetPalLocalState.self, from: legacyData)
 
         XCTAssertTrue(decoded.merchantWatchlist.isEmpty)
+        XCTAssertNil(decoded.gmailLastSyncAt)
     }
 
     func testSyncGmailNowRequiresConnectedGmail() async throws {
@@ -2289,6 +2356,7 @@ final class BudgetPalStoreTests: XCTestCase {
 
     func testPersistsOnboardingRecordsPaymentOverridesRemindersReviewQueueAndInsights() throws {
         let url = temporaryURL()
+        try writeStateWithSampleProposal(to: url)
         let scheduler = CapturingReminderScheduler()
         let store = BudgetPalStore(storageURL: url, reminderScheduler: scheduler, requestsSystemNotifications: false)
         store.load()
@@ -2319,7 +2387,6 @@ final class BudgetPalStoreTests: XCTestCase {
         )
         let bill = try XCTUnwrap(store.state.bills.first)
         store.togglePaidState(for: bill.id, occurrenceDate: date("2026-05-05T00:00:00Z"))
-        store.enqueueSampleScan()
         grantAIBetaAccess(to: store)
         store.setAIParsingEnabled(true)
         store.setCloudSyncEnabled(true)
@@ -2585,11 +2652,46 @@ final class BudgetPalStoreTests: XCTestCase {
         return GmailMessageEnvelope(candidate: candidate, content: try EmailMessageContent(bodyText: body))
     }
 
+    private func sampleProposal() throws -> ProposedFinancialRecord {
+        let source = try EmailMessageSourceReference(
+            provider: .gmail,
+            accountIdentifierHash: "sample_account",
+            messageID: UUID().uuidString,
+            internalDate: date("2026-05-08T00:00:00Z"),
+            senderDomain: "billing.example",
+            subjectHash: "sample"
+        )
+        let candidate = FinanceEmailCandidate(
+            source: source,
+            sender: "billing@example.com",
+            subject: "Receipt for Grocery Market",
+            receivedAt: date("2026-05-08T00:00:00Z"),
+            snippet: "Total $42.15 merchant: Grocery Market",
+            discoveryReasons: ["sample_finance_keyword"]
+        )
+        let content = try EmailMessageContent(bodyText: "Receipt\nmerchant: Grocery Market\nTotal $42.15\nDate: 2026-05-08")
+        return try DeterministicEmailParser.parse(candidate: candidate, content: content)
+    }
+
+    private func writeStateWithSampleProposal(to url: URL) throws {
+        var state = BudgetPalLocalState.empty()
+        _ = try state.reviewQueue.enqueue(sampleProposal())
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(state).write(to: url, options: .atomic)
+    }
+
     @MainActor
     private func connectedGmailStore(
         envelopes: [GmailMessageEnvelope],
         aiClient: FakeAIEmailParsingClient,
-        sharedPatternService: any SharedPatternService = FakeSharedPatternService(patterns: [])
+        sharedPatternService: any SharedPatternService = FakeSharedPatternService(patterns: []),
+        storageURL: URL? = nil
     ) async throws -> BudgetPalStore {
         let oauth = FakeGmailOAuthManager(result: .connected(
             provider: .gmail,
@@ -2597,7 +2699,7 @@ final class BudgetPalStoreTests: XCTestCase {
             connectedAt: Date()
         ))
         let store = BudgetPalStore(
-            storageURL: temporaryURL(),
+            storageURL: storageURL ?? temporaryURL(),
             reminderScheduler: CapturingReminderScheduler(),
             requestsSystemNotifications: false,
             credentialStore: MemoryCredentialStore(),
@@ -2819,14 +2921,19 @@ private struct StaticExchangeRateClient: ExchangeRateClient {
 
 private final class FakeGmailClient: GmailClient {
     var envelopes: [GmailMessageEnvelope]
+    var error: Error?
     var observedBoundaries: [EmailSyncBoundary] = []
 
-    init(envelopes: [GmailMessageEnvelope]) {
+    init(envelopes: [GmailMessageEnvelope], error: Error? = nil) {
         self.envelopes = envelopes
+        self.error = error
     }
 
     func fetchMessages(boundary: EmailSyncBoundary) async throws -> [GmailMessageEnvelope] {
         observedBoundaries.append(boundary)
+        if let error {
+            throw error
+        }
         return envelopes
     }
 }

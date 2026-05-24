@@ -1941,9 +1941,6 @@ private struct ReviewInboxView: View {
                         }
                     }
                     .disabled(!store.state.preferences.gmailSyncEnabled || store.isGmailSyncing)
-                    Button("Try a sample scan") {
-                        store.enqueueSampleScan()
-                    }
                 }
 
                 if store.isGmailSyncing || store.lastGmailSyncStatus != nil || store.lastError != nil {
